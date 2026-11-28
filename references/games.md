@@ -20,5 +20,8 @@ A bot can miss a softlock that needs one rare event at the right moment. For a f
 
 A checked table proves nothing about code that does not follow it. Either the game or page runs from the same table (load the JSON, apply `when` and `set`), or a differential test walks the real implementation the same way and fails unless states, steps and shortest paths match the table's.
 
+## Tour per build
+A build someone will play, record or review ships a TOUR.md beside the executable: numbered stops (`### N. Name`), one per change or feature worth seeing, each with `- Set it up:` (a debug-menu button or console line that sets the whole state: place, time, quest step, party, cheats), `- Keys:` and `- Look at:` (what should be true on screen). Start with a "back to normal" line that undoes cheats. Generate it from the same stop list the debug menu reads, so the doc, the buttons and a headless run of every stop (a yes/NO count per stop, flaky ones logged) cannot drift. Lint it with releasewright (`rw.py tour <repo> --version <v>`).
+
 ## Roblox
 Jest Roblox specs for modules; round-trip DataStore code against a fake store; see luau.md.
