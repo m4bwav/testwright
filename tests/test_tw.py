@@ -206,3 +206,59 @@ class Model(unittest.TestCase):
         self.assertEqual((code, rep["states"], rep["steps"], rep["deadlocks"]), (1, 61, 77, 0))
         self.assertEqual(sorted(b["steps"] for b in rep["breaks"]), [2, 6, 9, 11])
         self.assertEqual(rep["holds"], ["copies before dividing", "values stay in vars", "no deadlock"])
+
+
+# harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (Crap and Dupes tests)
+import metrics  # noqa: E402
+
+MX = FX / "metrics"
+
+
+class Crap(unittest.TestCase):
+    def rows(self, cov=None):
+        return {r["function"]: r for r in metrics.crap_rows([MX / "sample.py"], cov)}
+
+    def test_complexity(self):
+        r = self.rows()
+        self.assertEqual((r["simple"]["cc"], r["branchy"]["cc"], r["total_prices"]["cc"], r["unrelated"]["cc"]), (1, 7, 3, 1))
+
+    def test_crap_from_coverage_json(self):
+        r = self.rows(MX / "coverage.json")
+        self.assertEqual(r["branchy"]["crap"], 13.1)  # 7^2 * 0.5^3 + 7
+        self.assertEqual(r["simple"]["crap"], 1.0)
+        self.assertIsNone(r["unrelated"]["crap"])
+
+    def test_crap_from_lcov_lines(self):
+        r = self.rows(MX / "lcov.info")
+        self.assertEqual(r["total_prices"]["coverage"], 0.667)  # 4 of 6 lines hit
+        self.assertEqual(r["simple"]["crap"], 2.0)  # 1 + 1 * 1^3
+
+    def test_formula_and_bands(self):
+        self.assertEqual(metrics.crap_score(10, 0.0), 110)
+        self.assertEqual(metrics.crap_score(10, 1.0), 10)
+        self.assertEqual([metrics.band(s) for s in (4, 30, 31)], ["low", "look", "high"])
+
+    def test_cli_exit(self):
+        self.assertEqual(run("crap", str(MX / "sample.py"), "--coverage", str(MX / "coverage.json"))[0], 0)
+        code, out = run("crap", str(MX / "sample.py"), "--coverage", str(MX / "coverage.json"), "--threshold", "10", "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["rows"][0]["function"], "branchy")
+
+
+class Dupes(unittest.TestCase):
+    def test_renamed_copies(self):
+        pairs = metrics.dupe_pairs([MX / "sample.py"])
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["score"], 1.0)
+        self.assertIn("total_prices", pairs[0]["a"]); self.assertIn("sum_weights", pairs[0]["b"])
+
+    def test_unrelated_low(self):
+        import ast
+        fns = dict(metrics.functions(ast.parse((MX / "sample.py").read_text())))
+        s = metrics.jaccard(metrics.fingerprints(fns["total_prices"]), metrics.fingerprints(fns["unrelated"]))
+        self.assertLess(s, 0.5)
+
+    def test_cli(self):
+        code, out = run("dupes", str(MX / "sample.py"), "--json")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(json.loads(out)["pairs"]), 1)
