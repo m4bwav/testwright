@@ -144,3 +144,57 @@ class Perf(unittest.TestCase):
         code, out = run("perf", miss, "--golden", g)
         self.assertEqual(code, 1)
         self.assertIn("missing", out)
+
+
+# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28
+class Model(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.d = Path(tempfile.mkdtemp())
+        self.bug = json.loads((FX / "model_bug.json").read_text(encoding="utf-8"))
+
+    def write(self, table):
+        p = self.d / "t.json"
+        p.write_text(json.dumps(table), encoding="utf-8")
+        return str(p)
+
+    def test_bug_table_breaks_in_six_steps(self):
+        mmd = self.d / "bug.mmd"
+        code, out = run("model", str(FX / "model_bug.json"), "--mermaid", str(mmd))
+        self.assertEqual(code, 1)
+        self.assertIn("36 states, 90 steps, 6 chart states, 8 arrows, 66 steps hidden", out)
+        self.assertIn("BREAKS never serve old pearls: 12 bad states, shortest path 6 steps", out)
+        self.assertIn("  5. a rush starts: too old\n  6. a cup is served: an old cup is served", out)
+        chart = mmd.read_text(encoding="utf-8")
+        self.assertIn("s1 --> s1: an hour passes", chart)   # self-loops on the path stay
+        self.assertIn("s3 --> s3: a rush starts", chart)
+        self.assertNotIn("the rush ends", chart)            # other self-loops are hidden
+        self.assertIn("class s5 breaks", chart)
+        self.assertEqual(chart.count(" bugPath\n"), 4)
+
+    def test_repaired_guard_holds(self):
+        self.bug["actions"][1] = {"name": "a cup is served", "when": "batch == 'pot' and age < 4",
+                                  "set": {"served": "'fresh'"}}
+        code, out = run("model", self.write(self.bug), "--json")
+        rep = json.loads(out)
+        self.assertEqual((code, rep["states"], rep["steps"], rep["breaks"]), (0, 24, 64, []))
+        self.assertEqual(rep["unreached_values"], {"served": ["old"]})
+        self.assertIn("never serve old pearls", rep["holds"])
+
+    def test_deadlock_dead_action_and_bad_value(self):
+        t = {"vars": {"door": ["shut", "open"], "n": [0, 1]}, "init": {"door": "shut", "n": 0},
+             "actions": [{"name": "open", "when": "door == 'shut'", "set": {"door": "'open'", "n": "n + 2"}},
+                         {"name": "lock", "when": "door == 'locked'", "set": {}}]}
+        rep = tw.model_check(t)
+        self.assertEqual((rep["states"], rep["steps"], rep["deadlocks"]), (2, 1, 1))
+        self.assertEqual(rep["never_fired"], ["lock"])
+        self.assertEqual([(b["rule"], b["steps"]) for b in rep["breaks"]],
+                         [("values stay in vars", 1), ("no deadlock", 1)])
+        t["final"] = "door == 'open'"
+        self.assertEqual(tw.model_check(t)["deadlocks"], 0)
+
+    def test_expressions_are_not_code(self):
+        for bad in ("__import__('os').system('x')", "door.upper()", "nosuch == 1", "door =="):
+            self.bug["rules"] = [{"name": "r", "holds": bad}]
+            self.assertEqual(run("model", self.write(self.bug))[0], 2, bad)
+        self.assertEqual(run("model", str(FX / "model_bug.json"), "--max-states", "10")[0], 2)

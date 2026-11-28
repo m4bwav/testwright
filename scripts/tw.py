@@ -11,9 +11,13 @@ Commands:
   plan [DIR]                    risk-first list of source files worth testing first
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare a run's metrics JSON to a golden, append to a history file
+  model TABLE [--mermaid OUT] [--max-states N] [--json]
+                                walk every state of a guard/effect table: deadlocks, actions that never
+                                fire, the shortest path to each broken rule, a Mermaid state chart
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
 import argparse
+import ast
 import json
 import os
 import re
@@ -469,6 +473,232 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
     return 1 if bad else 0
 
 
+# --- model: exhaustive walk of a declared flow table ---
+# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28
+# Report and chart conventions (view names, shortest path, hidden steps, path classes) follow that
+# MIT repository's TLC reports; the code here is written fresh and needs no TLA+ or Java.
+_CMP = {ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b,
+        ast.LtE: lambda a, b: a <= b, ast.Gt: lambda a, b: a > b, ast.GtE: lambda a, b: a >= b,
+        ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
+_BIN = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b,
+        ast.Mod: lambda a, b: a % b, ast.FloorDiv: lambda a, b: a // b}
+_NAMES = {"true": True, "false": False, "null": None, "True": True, "False": False, "None": None}
+
+
+def model_expr(src, names):
+    """Turn a guard or effect into a function of the state dict. Allowed: comparisons, in, and/or/not,
+    + - * % //, `a if c else b`, variable names, literals and lists. Parsed with ast, never evaluated
+    as code. A value that is not a string (a JSON number or boolean) is taken as it stands."""
+    if not isinstance(src, str):
+        return lambda s: src
+    try:
+        tree = ast.parse(src.strip(), mode="eval").body
+    except SyntaxError as e:
+        raise ValueError(f"bad expression {src!r}: {e.msg}")
+
+    def check(n):
+        if isinstance(n, ast.Name):
+            if n.id not in names and n.id not in _NAMES:
+                raise ValueError(f"unknown name {n.id!r} in {src!r}")
+        elif isinstance(n, ast.BoolOp):
+            [check(v) for v in n.values]
+        elif isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.Not, ast.USub)):
+            check(n.operand)
+        elif isinstance(n, ast.BinOp) and type(n.op) in _BIN:
+            check(n.left); check(n.right)
+        elif isinstance(n, ast.Compare) and all(type(o) in _CMP for o in n.ops):
+            check(n.left); [check(c) for c in n.comparators]
+        elif isinstance(n, ast.IfExp):
+            check(n.test); check(n.body); check(n.orelse)
+        elif isinstance(n, (ast.List, ast.Tuple)):
+            [check(e) for e in n.elts]
+        elif not (isinstance(n, ast.Constant) and isinstance(n.value, (str, int, float, bool, type(None)))):
+            raise ValueError(f"{type(n).__name__} is not allowed in {src!r}")
+    check(tree)
+
+    def ev(n, s):
+        if isinstance(n, ast.Constant):
+            return n.value
+        if isinstance(n, ast.Name):
+            return s[n.id] if n.id in s else _NAMES[n.id]
+        if isinstance(n, ast.BoolOp):
+            if isinstance(n.op, ast.And):
+                return all(ev(v, s) for v in n.values)
+            return any(ev(v, s) for v in n.values)
+        if isinstance(n, ast.UnaryOp):
+            return (not ev(n.operand, s)) if isinstance(n.op, ast.Not) else -ev(n.operand, s)
+        if isinstance(n, ast.BinOp):
+            return _BIN[type(n.op)](ev(n.left, s), ev(n.right, s))
+        if isinstance(n, ast.IfExp):
+            return ev(n.body, s) if ev(n.test, s) else ev(n.orelse, s)
+        if isinstance(n, (ast.List, ast.Tuple)):
+            return [ev(e, s) for e in n.elts]
+        left = ev(n.left, s)
+        for op, c in zip(n.ops, n.comparators):
+            right = ev(c, s)
+            if not _CMP[type(op)](left, right):
+                return False
+            left = right
+        return True
+
+    def run(s):
+        try:
+            return ev(tree, s)
+        except (TypeError, ZeroDivisionError) as e:
+            raise ValueError(f"cannot evaluate {src!r}: {e}")
+    return run
+
+
+def model_check(table, max_states=200000):
+    """Breadth-first walk of every reachable state of a guard/effect table.
+
+    Table keys: vars {name: [allowed values]}, init [one or more full assignments], actions
+    [{name, when, set {var: expression or literal}}], rules [{name, holds}], optional final (a
+    condition marking states that may have no way out) and view {states: [{when, name}], labels
+    {action: label}}; the first matching view row names the chart state. A step is one distinct
+    (from, action, to). Breadth-first order makes the first bad state found the nearest one."""
+    for k in ("vars", "init", "actions"):
+        if not table.get(k):
+            raise ValueError(f"table needs a non-empty '{k}'")
+    names = list(table["vars"])
+    inits = table["init"] if isinstance(table["init"], list) else [table["init"]]
+    for i in inits:
+        if sorted(i) != sorted(names):
+            raise ValueError(f"init must set exactly the declared vars: {i}")
+    acts = []
+    for a in table["actions"]:
+        unknown = [v for v in a.get("set", {}) if v not in names]
+        if unknown:
+            raise ValueError(f"action {a.get('name')!r} sets undeclared {unknown}")
+        acts.append((a["name"], model_expr(a.get("when", True), names),
+                     [(v, model_expr(x, names)) for v, x in a.get("set", {}).items()]))
+    rules = [(r["name"], model_expr(r["holds"], names)) for r in table.get("rules", [])]
+    final = model_expr(table.get("final", False), names)
+    view = table.get("view") or {}
+    if isinstance(view, list):
+        view = {"states": view}
+    vstates = [(model_expr(v.get("when", True), names), v["name"]) for v in view.get("states", [])]
+    labels = view.get("labels", {})
+
+    def name_of(s):
+        for cond, nm in vstates:
+            if cond(s):
+                return nm
+        return ", ".join(f"{k}={json.dumps(s[k])}" for k in names)
+
+    def key(s):
+        return tuple(s[n] for n in names)
+    seen, parent, queue = {}, {}, []
+    for s in inits:
+        if key(s) not in seen:
+            seen[key(s)] = dict(s); parent[key(s)] = None; queue.append(key(s))
+    steps, fired, dead, head = [], set(), [], 0
+    while head < len(queue):  # the queue ends up holding every state in the order it was found
+        k = queue[head]; head += 1
+        s = seen[k]; enabled = 0; out = set()
+        for nm, guard, effects in acts:
+            if not guard(s):
+                continue
+            enabled += 1; fired.add(nm)
+            t = dict(s)
+            t.update({v: f(s) for v, f in effects})
+            kt = key(t)
+            if (nm, kt) not in out:
+                out.add((nm, kt)); steps.append((k, nm, kt))
+            if kt not in seen:
+                if len(seen) >= max_states:
+                    raise ValueError(f"more than {max_states} states; raise --max-states or shrink the table")
+                seen[kt] = t; parent[kt] = (k, nm); queue.append(kt)
+        if not enabled and not final(s):
+            dead.append(k)
+
+    def path_to(k):
+        hops = []
+        while parent[k]:
+            pk, nm = parent[k]
+            hops.append((pk, nm, k)); k = pk
+        return k, hops[::-1]
+
+    def in_domain(v, dom):
+        return any(type(v) is type(d) and v == d for d in dom)
+    checks = [(nm, lambda s, f=f: bool(f(s))) for nm, f in rules]
+    checks.append(("values stay in vars", lambda s: all(in_domain(s[n], table["vars"][n]) for n in names)))
+    found, holds = [], []
+    for nm, ok in checks:
+        bad = [k for k in queue if not ok(seen[k])]
+        if bad:
+            found.append((nm, bad))
+        else:
+            holds.append(nm)
+    if dead:
+        found.append(("no deadlock", dead))
+    else:
+        holds.append("no deadlock")
+    breaks, on_path, bad_views, path_views = [], set(), set(), set()
+    for nm, bad in found:
+        start, hops = path_to(bad[0])
+        on_path.update(hops)
+        bad_views.add(name_of(seen[bad[0]]))
+        path_views.update([name_of(seen[start])] + [name_of(seen[k]) for _, _, k in hops])
+        breaks.append({"rule": nm, "bad_states": len(bad), "steps": len(hops),
+                       "path": [{"step": 0, "action": None, "state": name_of(seen[start]), "vars": seen[start]}] +
+                               [{"step": i, "action": labels.get(a, a), "state": name_of(seen[k]),
+                                 "vars": seen[k]} for i, (_, a, k) in enumerate(hops, 1)]})
+    arrows, hidden = [], 0
+    for a, nm, b in steps:
+        va, vb = name_of(seen[a]), name_of(seen[b])
+        if va == vb and (a, nm, b) not in on_path:  # a self-loop is drawn only when a path runs through it
+            hidden += 1
+        elif [va, labels.get(nm, nm), vb] not in arrows:
+            arrows.append([va, labels.get(nm, nm), vb])
+    chart_states = list(dict.fromkeys(name_of(seen[k]) for k in queue))
+    reached = {n: {json.dumps(k[i]) for k in queue} for i, n in enumerate(names)}
+    unreached = {n: [d for d in table["vars"][n] if json.dumps(d) not in reached[n]] for n in names}
+    return {"states": len(seen), "steps": len(steps), "chart_states": chart_states, "arrows": arrows,
+            "hidden_steps": hidden, "deadlocks": len(dead), "breaks": breaks, "holds": holds,
+            "never_fired": [nm for nm in dict.fromkeys(a[0] for a in acts) if nm not in fired],
+            "unreached_values": {n: v for n, v in unreached.items() if v},
+            "bad_views": sorted(bad_views), "path_views": sorted(path_views)}
+
+
+def model_mermaid(rep):
+    ids = {v: f"s{i}" for i, v in enumerate(rep["chart_states"])}
+    out = ["stateDiagram-v2"] + [f"  {i}: {v.replace(':', ' ')}" for v, i in ids.items()]
+    out += [f"  {ids[a]} --> {ids[b]}: {lab.replace(':', ' ')}" for a, lab, b in rep["arrows"]]
+    if rep["path_views"]:
+        out += ["  classDef bugPath stroke:#e72e3b,stroke-width:2.5px",
+                "  classDef breaks fill:#fbd5d8,stroke:#e72e3b,stroke-width:2.5px"]
+        out += [f"  class {ids[v]} bugPath" for v in rep["path_views"] if v not in rep["bad_views"]]
+        out += [f"  class {ids[v]} breaks" for v in rep["bad_views"]]
+    return "\n".join(out) + "\n"
+
+
+def model(path, mermaid, max_states, as_json):
+    try:
+        rep = model_check(json.loads(Path(path).read_text(encoding="utf-8")), max_states)
+    except (KeyError, AttributeError, TypeError) as e:
+        raise ValueError(f"table is malformed: {e!r}")
+    if mermaid:
+        Path(mermaid).write_text(model_mermaid(rep), encoding="utf-8", newline="\n")
+    if as_json:
+        print(json.dumps(rep, indent=2))
+        return 1 if rep["breaks"] else 0
+    print(f"{rep['states']} states, {rep['steps']} steps, {len(rep['chart_states'])} chart states, "
+          f"{len(rep['arrows'])} arrows, {rep['hidden_steps']} steps hidden inside one chart state, "
+          f"{rep['deadlocks']} deadlocks")
+    for b in rep["breaks"]:
+        print(f"BREAKS {b['rule']}: {b['bad_states']} bad states, shortest path {b['steps']} steps")
+        for p in b["path"]:
+            print(f"  {p['step']}. " + (f"{p['action']}: " if p["action"] else "") + p["state"])
+    if rep["holds"]:
+        print("holds: " + ", ".join(rep["holds"]))
+    if rep["never_fired"]:
+        print("never fired: " + ", ".join(rep["never_fired"]))
+    for n, vals in rep["unreached_values"].items():
+        print(f"never reached: {n} = " + ", ".join(json.dumps(v) for v in vals))
+    return 1 if rep["breaks"] else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tw.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -485,6 +715,8 @@ def main(argv=None):
     p = sub.add_parser("perf"); p.add_argument("run"); p.add_argument("--golden", required=True)
     p.add_argument("--history"); p.add_argument("--tolerance", type=float, default=10.0)
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
+    p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "detect":
@@ -504,6 +736,8 @@ def main(argv=None):
             return plan(a.dir, a.top, a.json)
         if a.cmd == "perf":
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
+        if a.cmd == "model":
+            return model(a.table, a.mermaid, a.max_states, a.json)
     except (ET.ParseError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
