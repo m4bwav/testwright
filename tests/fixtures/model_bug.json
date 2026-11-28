@@ -1,0 +1,24 @@
+{
+  "//": "harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28",
+  "about": "A tea shop's pearl batch. Rule: never serve pearls older than four hours. The serve guard lets a rush override the age check, which is the bug.",
+  "vars": {"age": [0, 1, 2, 3, 4], "batch": ["pot", "out"], "rush": [false, true], "served": ["none", "fresh", "old"]},
+  "init": [{"age": 0, "batch": "pot", "rush": false, "served": "none"}],
+  "actions": [
+    {"name": "an hour passes", "when": "batch == 'pot' and age < 4", "set": {"age": "age + 1"}},
+    {"name": "a cup is served", "when": "batch == 'pot' and served != 'old' and (age < 4 or rush)",
+     "set": {"served": "'fresh' if age < 4 else 'old'"}},
+    {"name": "a rush starts", "when": "not rush", "set": {"rush": true}},
+    {"name": "the rush ends", "when": "rush", "set": {"rush": false}},
+    {"name": "thrown out", "when": "batch == 'pot' and age == 4", "set": {"batch": "'out'"}},
+    {"name": "a new batch is boiled", "when": "batch == 'out'", "set": {"batch": "'pot'", "age": 0}}
+  ],
+  "rules": [{"name": "never serve old pearls", "holds": "served != 'old'"}],
+  "view": {"states": [
+    {"when": "served == 'old'", "name": "an old cup is served"},
+    {"when": "batch == 'out'", "name": "thrown out"},
+    {"when": "age == 0", "name": "just boiled"},
+    {"when": "age in [1, 2]", "name": "chewy"},
+    {"when": "age == 3", "name": "getting firm"},
+    {"name": "too old"}
+  ]}
+}

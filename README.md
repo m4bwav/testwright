@@ -36,6 +36,7 @@ python scripts/tw.py parse TestResults/*.trx
 python scripts/tw.py slow results.xml --top 10
 python scripts/tw.py changed coverage.xml --base origin/main --dir path/to/repo
 python scripts/tw.py lint tests/
+python scripts/tw.py model flow.json --mermaid flow.mmd
 ```
 
 Python 3.9 or later, standard library only. diff-cover is used when installed.

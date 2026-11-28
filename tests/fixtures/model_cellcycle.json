@@ -1,0 +1,49 @@
+{
+  "//": "harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28",
+  "about": "Held-out input: the cell cycle model of the statechart-art repository (one-becomes-two) restated as a table. A cell starts with one of its two checkpoints possibly broken. Expected from that repository's checker: 61 states, 77 steps, four rules broken at 2, 6, 9 and 11 steps.",
+  "vars": {
+    "phase": ["G0", "G1", "S", "G2", "prophase", "prometaphase", "metaphase", "anaphase", "telophase", "cytokinesis", "two cells", "dead"],
+    "dna": ["intact", "damaged"],
+    "mutated": [false, true],
+    "copied": [false, true],
+    "p53": ["working", "broken"],
+    "spindleCheck": ["working", "broken"],
+    "caught": ["none", "some", "all"],
+    "split": ["even", "uneven"]
+  },
+  "init": [
+    {"phase": "G1", "dna": "intact", "mutated": false, "copied": false, "caught": "none", "split": "even", "p53": "working", "spindleCheck": "working"},
+    {"phase": "G1", "dna": "intact", "mutated": false, "copied": false, "caught": "none", "split": "even", "p53": "broken", "spindleCheck": "working"},
+    {"phase": "G1", "dna": "intact", "mutated": false, "copied": false, "caught": "none", "split": "even", "p53": "working", "spindleCheck": "broken"}
+  ],
+  "actions": [
+    {"name": "no signal to divide", "when": "phase == 'G1' and dna == 'intact'", "set": {"phase": "'G0'"}},
+    {"name": "a signal arrives", "when": "phase == 'G0'", "set": {"phase": "'G1'"}},
+    {"name": "the DNA is damaged", "when": "phase in ['G1', 'G2'] and dna == 'intact'", "set": {"dna": "'damaged'"}},
+    {"name": "the DNA is repaired", "when": "phase in ['G1', 'G2'] and dna == 'damaged'", "set": {"dna": "'intact'"}},
+    {"name": "the cell dies", "when": "phase in ['G1', 'G2'] and dna == 'damaged' and p53 == 'working'", "set": {"phase": "'dead'"}},
+    {"name": "copying starts", "when": "phase == 'G1' and (dna == 'intact' or p53 == 'broken')", "set": {"phase": "'S'"}},
+    {"name": "copying finishes", "when": "phase == 'S'",
+     "set": {"phase": "'G2'", "copied": true, "mutated": "mutated or dna == 'damaged'", "dna": "'intact'"}},
+    {"name": "chromosomes condense", "when": "phase == 'G2' and dna == 'intact'", "set": {"phase": "'prophase'"}},
+    {"name": "the nucleus opens", "when": "phase == 'prophase'", "set": {"phase": "'prometaphase'"}},
+    {"name": "some chromosomes are caught", "when": "phase == 'prometaphase' and caught == 'none'", "set": {"caught": "'some'"}},
+    {"name": "all chromosomes are caught", "when": "phase == 'prometaphase' and caught == 'some'",
+     "set": {"caught": "'all'", "phase": "'metaphase'"}},
+    {"name": "the copies are pulled apart", "when": "phase == 'metaphase'", "set": {"phase": "'anaphase'"}},
+    {"name": "pulled apart too soon", "when": "phase == 'prometaphase' and caught == 'some' and spindleCheck == 'broken'",
+     "set": {"phase": "'anaphase'", "split": "'uneven'"}},
+    {"name": "two nuclei reform", "when": "phase == 'anaphase'", "set": {"phase": "'telophase'"}},
+    {"name": "the cell pinches", "when": "phase == 'telophase'", "set": {"phase": "'cytokinesis'"}},
+    {"name": "the cell divides", "when": "phase == 'cytokinesis'", "set": {"phase": "'two cells'"}},
+    {"name": "done", "when": "phase in ['two cells', 'dead']", "set": {}}
+  ],
+  "rules": [
+    {"name": "copies before dividing",
+     "holds": "phase not in ['prophase', 'prometaphase', 'metaphase', 'anaphase', 'telophase', 'cytokinesis', 'two cells'] or copied"},
+    {"name": "never copies damaged DNA", "holds": "phase != 'S' or dna == 'intact'"},
+    {"name": "daughters carry no mutation", "holds": "phase != 'two cells' or not mutated"},
+    {"name": "separates only when all caught", "holds": "phase != 'anaphase' or split == 'even'"},
+    {"name": "each daughter gets one of each", "holds": "phase != 'two cells' or split == 'even'"}
+  ]
+}

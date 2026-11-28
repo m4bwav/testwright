@@ -14,5 +14,11 @@ Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Ra
 ## Bot playthroughs
 A scripted or random-walk bot drives input or a game command API for N minutes and fails on any exception in the log, no progress within a time limit (softlock), or frame rate under a floor. Record the seed. Hand the log to logwright (`lgw.py query <log> --grind`) and its proposals to grindwright. Start with scripted bots; ML-Agents is heavy.
 
+## Flow tables
+<!-- harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 -->
+A bot can miss a softlock that needs one rare event at the right moment. For a flow small enough to declare (quest or dialogue flags, a turn or phase machine, a screen flow, save states), write it as a guard/effect table and walk every state: `TW model flow.json --mermaid flow.mmd`. The table holds `vars` (name and allowed values), `init`, `actions` (`name`, `when`, `set`), `rules` (`name`, `holds`), and optionally `final` and `view` (`when` and `name` rows that fold states into chart states). It reports states and steps reached, deadlocks, actions that never fire, values never reached, and the shortest path to each broken rule; exit 1 on a break. Example: `tests/fixtures/model_bug.json`.
+
+A checked table proves nothing about code that does not follow it. Either the game or page runs from the same table (load the JSON, apply `when` and `set`), or a differential test walks the real implementation the same way and fails unless states, steps and shortest paths match the table's.
+
 ## Roblox
 Jest Roblox specs for modules; round-trip DataStore code against a fake store; see luau.md.
