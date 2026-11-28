@@ -475,8 +475,8 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
 
 
 # --- model: exhaustive walk of a declared flow table ---
-# Report and chart conventions (view names, shortest path, hidden steps, path classes) follow that
-# MIT repository's TLC reports; the code here is written fresh and needs no TLA+ or Java.
+# Report and chart conventions (view names, shortest path, hidden steps, path classes) follow the
+# TLC reports of kevintngo/statechart-art (MIT); the code here is written fresh and needs no TLA+ or Java.
 _CMP = {ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b,
         ast.LtE: lambda a, b: a <= b, ast.Gt: lambda a, b: a > b, ast.GtE: lambda a, b: a >= b,
         ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
