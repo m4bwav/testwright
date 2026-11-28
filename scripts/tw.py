@@ -16,6 +16,7 @@ Commands:
                                 fire, the shortest path to each broken rule, a Mermaid state chart
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
+# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
 import argparse
 import ast
 import json
@@ -474,7 +475,6 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
 
 
 # --- model: exhaustive walk of a declared flow table ---
-# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28
 # Report and chart conventions (view names, shortest path, hidden steps, path classes) follow that
 # MIT repository's TLC reports; the code here is written fresh and needs no TLA+ or Java.
 _CMP = {ast.Eq: lambda a, b: a == b, ast.NotEq: lambda a, b: a != b, ast.Lt: lambda a, b: a < b,

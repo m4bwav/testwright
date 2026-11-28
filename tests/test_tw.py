@@ -1,3 +1,4 @@
+# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the Model tests)
 import io
 import json
 import sys
@@ -146,7 +147,6 @@ class Perf(unittest.TestCase):
         self.assertIn("missing", out)
 
 
-# harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28
 class Model(unittest.TestCase):
     def setUp(self):
         import tempfile
