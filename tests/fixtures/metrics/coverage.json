@@ -1,0 +1,7 @@
+{"meta": {"note": "hand-made coverage.py JSON for the metrics tests"},
+ "files": {"sample.py": {
+   "executed_lines": [2, 3, 6, 7, 8, 9, 10],
+   "missing_lines": [11, 12, 13, 14, 15, 16],
+   "functions": {
+     "simple": {"executed_lines": [3], "missing_lines": []},
+     "branchy": {"executed_lines": [7, 8, 9, 10, 11], "missing_lines": [12, 13, 14, 15, 16]}}}}}

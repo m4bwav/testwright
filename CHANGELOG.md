@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6 (2026-11-28)
+- New `tw.py crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]`: cyclomatic complexity per Python function from `ast`, joined with per-function coverage (coverage.py JSON, else Cobertura or LCOV line hits over the function's span), scored CRAP = CC^2 * (1 - cov)^3 + CC, bands 5 and 30; exit 1 when the worst passes the threshold; CC only without coverage. New `tw.py dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]`: near-duplicate functions by Jaccard over fingerprints of normalized, depth-limited subtrees (names and literals blanked, called names kept). Code in new scripts/metrics.py. Reason: an 84% total coverage hid six functions over CRAP 30, and nothing in testwright ranked complexity against coverage or found copied shapes. Ideas from unclebob's crapper and dryer (0BSD, https://github.com/unclebob) via kitaekatt's clean-code-kit (MIT, https://github.com/kitaekatt/plugins-kit), harvested 2026-11-28; CRAP formula from Savoia and Evans' crap4j; written fresh, no code copied. Tested: on harvestwright's scripts it gives the same six over 30 as the reference tools (detect_kind 113.4 on top) and the one check_page_scripts/check_itch pair (0.89); held-out chainwright scripts: 2 of 127 functions over 30 (tokenwright_use 41.9, drive 35.7), no duplicate pairs.
+
 ## 0.1.5 (2026-11-28)
 - games reference: Tour per build, a TOUR.md of numbered stops (set it up, keys, look at) generated from the debug menu's stop list and run headless. Reason: a game build shipped a 12-stop guided tour that let a recorder reach every new feature in one click each; testwright's game tests had no manual-check sheet.
 

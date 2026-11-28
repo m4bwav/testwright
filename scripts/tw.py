@@ -14,9 +14,14 @@ Commands:
   model TABLE [--mermaid OUT] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
                                 fire, the shortest path to each broken rule, a Mermaid state chart
+  crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]
+                                Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
+  dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]
+                                near-duplicate Python functions by structural Jaccard
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
+# harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
 import argparse
 import ast
 import json
@@ -717,6 +722,12 @@ def main(argv=None):
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("crap"); p.add_argument("paths", nargs="*"); p.add_argument("--coverage")
+    p.add_argument("--threshold", type=float, default=30.0); p.add_argument("--top", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("dupes"); p.add_argument("paths", nargs="*")
+    p.add_argument("--threshold", type=float, default=0.82); p.add_argument("--min-lines", type=int, default=4)
+    p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "detect":
@@ -738,6 +749,11 @@ def main(argv=None):
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json)
+        if a.cmd in ("crap", "dupes"):
+            import metrics
+            if a.cmd == "crap":
+                return metrics.crap(a.paths, a.coverage, a.threshold, a.top, a.json)
+            return metrics.dupes(a.paths, a.threshold, a.min_lines, a.json)
     except (ET.ParseError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
