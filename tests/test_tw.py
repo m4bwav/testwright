@@ -198,3 +198,11 @@ class Model(unittest.TestCase):
             self.bug["rules"] = [{"name": "r", "holds": bad}]
             self.assertEqual(run("model", self.write(self.bug))[0], 2, bad)
         self.assertEqual(run("model", str(FX / "model_bug.json"), "--max-states", "10")[0], 2)
+
+    def test_held_out_cell_cycle(self):
+        # Not used while the command was written; first run gave these numbers (2026-11-28).
+        code, out = run("model", str(FX / "model_cellcycle.json"), "--json")
+        rep = json.loads(out)
+        self.assertEqual((code, rep["states"], rep["steps"], rep["deadlocks"]), (1, 61, 77, 0))
+        self.assertEqual(sorted(b["steps"] for b in rep["breaks"]), [2, 6, 9, 11])
+        self.assertEqual(rep["holds"], ["copies before dividing", "values stay in vars", "no deadlock"])
