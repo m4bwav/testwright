@@ -262,3 +262,54 @@ class Dupes(unittest.TestCase):
         code, out = run("dupes", str(MX / "sample.py"), "--json")
         self.assertEqual(code, 1)
         self.assertEqual(len(json.loads(out)["pairs"]), 1)
+
+
+# harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/ tier - 2026-11-29 (oldfail, exercised_)
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+
+
+class Exercised(unittest.TestCase):
+    def test_zero_count_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            g, r = Path(d, "g.json"), Path(d, "r.json")
+            g.write_text(json.dumps({"frame_ms": 10, "exercised_hair": 16}))
+            r.write_text(json.dumps({"frame_ms": 10, "exercised_hair": 0}))
+            code, out = run("perf", str(r), "--golden", str(g))
+            self.assertEqual(code, 1)
+            self.assertIn("unmeasured", out)
+
+
+class OldFail(unittest.TestCase):
+    def _repo(self, d):
+        def git(*a):
+            subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
+        git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
+        Path(d, "lib.py").write_text("def add(a, b):\n    return a - b\n")
+        git("add", "lib.py"); git("commit", "-qm", "bug")
+        Path(d, "lib.py").write_text("def add(a, b):\n    return a + b\n")
+        Path(d, "t.py").write_text("from lib import add\nassert add(2, 2) == 4\n")
+        Path(d, "weak.py").write_text("from lib import add\nassert add(2, 0) == 2\n")
+
+    def test_proven_and_restored(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d)
+            before = Path(d, "lib.py").read_bytes()
+            code, out = run("oldfail", "lib.py", "--cmd", f'"{sys.executable}" t.py', "--dir", d)
+            self.assertEqual(code, 0, out)
+            self.assertIn("PROVEN", out)
+            self.assertEqual(Path(d, "lib.py").read_bytes(), before)
+
+    def test_weak_test_not_proven(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d)
+            code, out = run("oldfail", "lib.py", "--cmd", f'"{sys.executable}" weak.py', "--dir", d)
+            self.assertEqual(code, 1)
+            self.assertIn("NOT PROVEN", out)
+
+    def test_new_file_removed_then_restored(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d)
+            code, out = run("oldfail", "lib.py", "t.py", "--cmd", f'"{sys.executable}" t.py', "--dir", d)
+            self.assertEqual(code, 0, out)  # old run: t.py missing -> exit != 0
+            self.assertTrue(Path(d, "t.py").exists())

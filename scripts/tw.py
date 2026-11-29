@@ -11,6 +11,8 @@ Commands:
   plan [DIR]                    risk-first list of source files worth testing first
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare a run's metrics JSON to a golden, append to a history file
+  oldfail FILE... --cmd CMD [--base REF]
+                                prove a test fails on the old code and passes on the fix, no git stash
   model TABLE [--mermaid OUT] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
                                 fire, the shortest path to each broken rule, a Mermaid state chart
@@ -20,6 +22,7 @@ Commands:
                                 near-duplicate Python functions by structural Jaccard
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
+# harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
 # harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
 import argparse
@@ -446,6 +449,9 @@ def perf_compare(run, golden, tolerance):
                          "golden": gm.get(k), "run": rm.get(k), "change_pct": None})
             continue
         g, r = gm[k], rm[k]
+        if k.startswith("exercised_") and r <= 0:
+            rows.append({"metric": k, "status": "unmeasured", "golden": g, "run": r, "change_pct": None})
+            continue
         pct = 0.0 if g == r else (float("inf") if g == 0 else (r - g) / abs(g) * 100)
         worse = -pct if _higher_better(k, extra) else pct
         status = "regressed" if worse > tolerance else ("improved" if worse < -tolerance else "ok")
@@ -462,7 +468,7 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
         print(f"golden written: {gp}")
         return 0
     rows = perf_compare(run, json.loads(gp.read_text(encoding="utf-8")), tolerance)
-    bad = [r for r in rows if r["status"] in ("regressed", "missing")]
+    bad = [r for r in rows if r["status"] in ("regressed", "missing", "unmeasured")]
     if history:
         hp = Path(history)
         hp.parent.mkdir(parents=True, exist_ok=True)
@@ -477,6 +483,70 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
             print(f"{r['status']:9s}  {r['metric']}  golden={r['golden']}  run={r['run']}  {ch}")
         print(f"{len(bad)} regressed or missing (tolerance {tolerance}%)")
     return 1 if bad else 0
+
+
+# ---------- oldfail ----------
+# A fix is proven when its test passes on the working files and fails with the same files put back
+# to REF. Files are swapped one by one in place (never git stash: other sessions share the stash)
+# and get an mtime an hour older so mtime-keyed caches rebuild; the working bytes and mtimes are restored and checked afterwards, even when the command crashes.
+
+def _run_cmd(cmd, cwd):
+    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
+    tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+    return r.returncode, tail
+
+
+def oldfail(files, cmd, base, cwd, as_json):
+    cwd = Path(cwd).resolve()
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+    if top.returncode:
+        raise ValueError("not a git repository")
+    root = Path(top.stdout.strip())
+    saved, old, mtimes = {}, {}, {}
+    for f in files:
+        fp = (cwd / f).resolve()
+        rel = fp.relative_to(root).as_posix()
+        saved[fp] = fp.read_bytes() if fp.exists() else None
+        mtimes[fp] = fp.stat().st_mtime if fp.exists() else None
+        g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
+        old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
+    new_rc, new_tail = _run_cmd(cmd, cwd)
+    try:
+        for fp, data in old.items():
+            if data is None:
+                fp.unlink(missing_ok=True)
+            else:
+                fp.write_bytes(data)
+                # same size and same second would let mtime-keyed caches (.pyc, build tools) reuse the fix
+                t = (mtimes[fp] or 0) - 3600
+                os.utime(fp, (t, t))
+        old_rc, old_tail = _run_cmd(cmd, cwd)
+    finally:
+        for fp, data in saved.items():
+            if data is None:
+                fp.unlink(missing_ok=True)
+            else:
+                fp.write_bytes(data)
+                os.utime(fp, (mtimes[fp], mtimes[fp]))
+    intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
+    if new_rc != 0:
+        verdict = "FIX FAILS"
+    elif old_rc == 0:
+        verdict = "NOT PROVEN"
+    else:
+        verdict = "PROVEN"
+    rep = {"verdict": verdict, "base": base, "files": [str(f) for f in files], "new_exit": new_rc,
+           "old_exit": old_rc, "new_tail": new_tail, "old_tail": old_tail, "restored": intact}
+    if as_json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print(f"with fix:   exit {new_rc}  " + " | ".join(new_tail))
+        print(f"at {base}: exit {old_rc}  " + " | ".join(old_tail))
+        print("working files restored" if intact else "WARNING: working files differ from before the run")
+        print({"PROVEN": "PROVEN: the test fails on the old code and passes on the fix",
+               "NOT PROVEN": "NOT PROVEN: the test also passes on the old code, so it does not catch the bug",
+               "FIX FAILS": "FIX FAILS: the test does not pass with the fix"}[verdict])
+    return 0 if verdict == "PROVEN" and intact else 1
 
 
 # --- model: exhaustive walk of a declared flow table ---
@@ -720,6 +790,9 @@ def main(argv=None):
     p = sub.add_parser("perf"); p.add_argument("run"); p.add_argument("--golden", required=True)
     p.add_argument("--history"); p.add_argument("--tolerance", type=float, default=10.0)
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("oldfail"); p.add_argument("files", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
+    p.add_argument("--base", default="HEAD"); p.add_argument("--dir", default=".")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
     p = sub.add_parser("crap"); p.add_argument("paths", nargs="*"); p.add_argument("--coverage")
@@ -747,6 +820,8 @@ def main(argv=None):
             return plan(a.dir, a.top, a.json)
         if a.cmd == "perf":
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
+        if a.cmd == "oldfail":
+            return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json)
         if a.cmd in ("crap", "dupes"):
