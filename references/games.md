@@ -7,12 +7,32 @@
 ## Seed replays
 Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Random, Luau `Random.new`) with a fixed timestep. A replay test feeds the same seed and recorded inputs and asserts the same state hash. Log the seed on every failure.
 
+### Determinism traps
+<!-- harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/ tier - 2026-11-29 -->
+- Gameplay draws from seeded generators only; rendering and effects may use unseeded random, gameplay never.
+- A new roll inserted mid-sequence shifts every later draw, so every replay and golden changes. Add new rolls at the end or give the system its own generator.
+- State that outlives "new game" (a module timer, a cached weather) makes runs differ. Give each module a reset hook and keep one test that plays a busy game, starts two new games and fails unless their state hashes match.
+- Tests and tools call the game's one step function. A harness with its own copy of the loop passes on the old rule.
+- Saved fields, settings and network events come from one table the code reads; a test fails when a field is missing from it. Hand-kept second lists drift.
+- To fingerprint a refactor that should change nothing, hash every test's final world state before and after; every hash must match.
+- A test that sets the outcome (enemy HP to 0) cannot see what the outcome causes (allies joining the fight). Play the fight out and count who did what.
+
 ## Save/load round trips
 1. Build a state (seeded or property-based), save, load, compare (deep equality or a Verify snapshot of the saved form).
 2. Keep one golden save file per shipped save version and test that each still loads (migration).
 
 ## Bot playthroughs
 A scripted or random-walk bot drives input or a game command API for N minutes and fails on any exception in the log, no progress within a time limit (softlock), or frame rate under a floor. Record the seed. Hand the log to logwright (`lgw.py query <log> --grind`) and its proposals to grindwright. Start with scripted bots; ML-Agents is heavy.
+
+## Benchmarks that mean something
+- Interleave A and B runs (old, new, old, new) at a fixed resolution on the dedicated GPU; never "old this morning, new tonight", and not while other jobs run.
+- Report the worst frames (p99, max) beside the mean; players feel the hitch.
+- First-use costs (shader compiles, asset builds) hide behind caches: start each run with a fresh browser profile or cleared shader cache, or a stutter shows in 2 runs of 24 instead of all of them.
+- Measure arriving and staying apart: the frames right after a scene change include building it.
+- Pace a bench route by the clock, not by frame counts (60 frames is a quarter second at 240 Hz), and let the display pace frames; frames pushed as fast as possible overstate stutters.
+- Write `exercised_<thing>` counts into the metrics so `TW perf` fails a bench that never ran the feature.
+- Noise floor for simulations: repeat runs by seed, then add one extra random roll at a set moment and nothing else. A difference smaller than that nudge's effect is chance, not the change.
+- Name the cause from a frame trace before choosing a fix; plausible suspects are often wrong (a driver recompiling a shader variant because of a vertex attribute type, not the game's code).
 
 ## Flow tables
 <!-- harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 -->
