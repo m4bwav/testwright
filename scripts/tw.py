@@ -505,9 +505,12 @@ def oldfail(files, cmd, base, cwd, as_json):
     saved, old, mtimes = {}, {}, {}
     for f in files:
         fp = (cwd / f).resolve()
-        rel = fp.relative_to(root).as_posix()
+        try:
+            rel = fp.relative_to(root).as_posix()
+        except ValueError:
+            raise ValueError(f"{f} is outside the repository {root}")
         saved[fp] = fp.read_bytes() if fp.exists() else None
-        mtimes[fp] = fp.stat().st_mtime if fp.exists() else None
+        mtimes[fp] = fp.stat().st_mtime_ns if fp.exists() else None
         g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
         old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
     new_rc, new_tail = _run_cmd(cmd, cwd)
@@ -518,8 +521,8 @@ def oldfail(files, cmd, base, cwd, as_json):
             else:
                 fp.write_bytes(data)
                 # same size and same second would let mtime-keyed caches (.pyc, build tools) reuse the fix
-                t = (mtimes[fp] or 0) - 3600
-                os.utime(fp, (t, t))
+                t = (mtimes[fp] or 0) - 3600 * 10**9
+                os.utime(fp, ns=(t, t))
         old_rc, old_tail = _run_cmd(cmd, cwd)
     finally:
         for fp, data in saved.items():
@@ -527,7 +530,7 @@ def oldfail(files, cmd, base, cwd, as_json):
                 fp.unlink(missing_ok=True)
             else:
                 fp.write_bytes(data)
-                os.utime(fp, (mtimes[fp], mtimes[fp]))
+                os.utime(fp, ns=(mtimes[fp], mtimes[fp]))
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
     if new_rc != 0:
         verdict = "FIX FAILS"
