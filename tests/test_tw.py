@@ -264,7 +264,7 @@ class Dupes(unittest.TestCase):
         self.assertEqual(len(json.loads(out)["pairs"]), 1)
 
 
-# harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/ tier - 2026-11-29 (oldfail, exercised_)
+# harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail, exercised_)
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 
