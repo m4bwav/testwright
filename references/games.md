@@ -1,4 +1,5 @@
 # Game tests
+<!-- harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (determinism traps, benchmarks) -->
 
 ## Unity play mode
 - `[UnityTest]` IEnumerator tests yield frames (`yield return null`, `WaitForSeconds`); load scenes with `SceneManager.LoadSceneAsync`; use `[UnitySetUp]` and `[UnityTearDown]`.
@@ -8,7 +9,7 @@
 Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Random, Luau `Random.new`) with a fixed timestep. A replay test feeds the same seed and recorded inputs and asserts the same state hash. Log the seed on every failure.
 
 ### Determinism traps
-<!-- harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/ tier - 2026-11-29 -->
+<!-- harvestwright: 
 - Gameplay draws from seeded generators only; rendering and effects may use unseeded random, gameplay never.
 - A new roll inserted mid-sequence shifts every later draw, so every replay and golden changes. Add new rolls at the end or give the system its own generator.
 - State that outlives "new game" (a module timer, a cached weather) makes runs differ. Give each module a reset hook and keep one test that plays a busy game, starts two new games and fails unless their state hashes match.
