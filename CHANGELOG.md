@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.8 (2026-12-04)
+- `tw.py lint` also flags `toBeTruthy()`/`toBeFalsy()` checks, fixed sleeps in tests (`time.sleep`, `Thread.Sleep`, `await Task.Delay`, `waitForTimeout`, a setTimeout promise; not inside a string), and vague test names (`test1`, `test_works`, `it('check')`). Reason: the test review checklist in github/awesome-copilot instructions/qa-engineering-best-practices.instructions.md (MIT, harvested 2026-12-04) lists these, and lint caught none of them. Written fresh. Tested: on six of Mark's repos the new rules found 9 sleeps and 1 vague name (askwright `test_new`); one sleep inside a subprocess string in evergreen was a false positive and is now skipped.
+
 ## 0.1.7 (2026-11-29)
 - New `tw.py oldfail FILE... --cmd CMD [--base REF] [--dir D] [--json]`: runs a test command with the fix, swaps the named files back to REF in place (new files removed), runs it again, restores the bytes and mtimes and checks them. Verdicts PROVEN, NOT PROVEN, FIX FAILS. Swapped files get an mtime an hour older, because a same-size file rewritten in the same second left Python's .pyc cache serving the fix and the old code never ran (found while testing this command). No git stash, which other sessions share.
 - `tw.py perf`: metrics named `exercised_<thing>` with a run value of 0 fail as `unmeasured`.

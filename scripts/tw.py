@@ -7,7 +7,7 @@ Commands:
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
-  lint PATH...                  tests whose assertions can never fail, tests that only test mocks
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
   plan [DIR]                    risk-first list of source files worth testing first
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare a run's metrics JSON to a golden, append to a history file
@@ -333,7 +333,25 @@ NEVER_FAIL = [
     (re.compile(r"\bassert\s+(\w+)\s*==\s*\1\b"), "compares a value with itself"),
     (re.compile(r"\.(?:toBeDefined|not\.toBeNull)\(\)\s*;?\s*$"), "only checks the value exists"),
     (re.compile(r"Assert\.(?:IsNotNull|NotNull)\("), "only checks the value exists (weak alone)"),
+    (re.compile(r"\.(?:toBeTruthy|toBeFalsy)\(\)"), "only checks truthiness; assert the exact value"),
 ]
+# Fixed waits and vague test names. Technique adapted from github/awesome-copilot
+# instructions/qa-engineering-best-practices.instructions.md (MIT), written fresh.
+FIXED_WAIT = re.compile(r"(\btime\.sleep\(|Thread\.Sleep\(|await\s+Task\.Delay\(|\.waitForTimeout\(|"
+                        r"new Promise\(\s*\(?\w*\)?\s*=>\s*setTimeout\()")
+VAGUE_WORDS = {"", "it", "works", "basic", "simple", "stuff", "thing", "things", "check", "run", "foo", "bar",
+               "tmp", "temp", "example", "sample", "case", "all", "something", "misc", "new", "one"}
+TEST_NAME = re.compile(r"^\s*(?:def (test\w*)|(?:it|test)\s*\(\s*['\"`]([^'\"`]*)['\"`])")
+
+
+def vague_name(line):
+    m = TEST_NAME.search(line)
+    if not m:
+        return False
+    name = (m.group(1) or m.group(2) or "").lower()
+    name = re.sub(r"^(test|should)[_\s]*", "", name)
+    name = re.sub(r"[_\s]*\d+$", "", name).strip("_ ")
+    return name in VAGUE_WORDS
 MOCK_DEF = re.compile(r"(new Mock<|Substitute\.For<|A\.Fake<|vi\.fn\(|jest\.fn\(|MagicMock\(|Mock\(|mocker\.patch)")
 TEST_START = re.compile(r"^\s*(?:def test_\w+|(?:it|test)\s*\(|\[(?:Test|Fact|Theory|UnityTest)[^\]]*\])")
 ASSERT_ANY = re.compile(r"\b(assert|Assert\.|expect\(|Verify\(|Should|\.should|Received\(|toHaveBeenCalled|pytest\.raises|Throws)")
@@ -347,6 +365,11 @@ def lint_file(path):
             if rx.search(line):
                 findings.append((i, why))
                 break
+        w = FIXED_WAIT.search(line)
+        if w and not re.search(r"['\"]", line[:w.start()]):  # not code inside a string
+            findings.append((i, "fixed sleep in a test; wait on a condition instead"))
+        if vague_name(line):
+            findings.append((i, "vague test name; say the scenario and the expected result"))
     # per-test blocks: no assertion at all, or only mock-call assertions with no real object
     starts = [i for i, l in enumerate(lines) if TEST_START.search(l)]
     starts.append(len(lines))

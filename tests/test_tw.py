@@ -71,6 +71,19 @@ class Lint(unittest.TestCase):
         self.assertIn("test has no assertion (passes unless it throws)", found)
         lines = [l for l, _ in tw.lint_file(FX / "bad_test.py")]
         self.assertNotIn(14, lines)  # test_good is clean
+        self.assertIn((17, "vague test name; say the scenario and the expected result"), tw.lint_file(FX / "bad_test.py"))
+        self.assertIn((18, "fixed sleep in a test; wait on a condition instead"), tw.lint_file(FX / "bad_test.py"))
+
+    def test_js_truthy_sleep_and_names(self):
+        found = tw.lint_file(FX / "bad.test.js")
+        self.assertEqual([l for l, _ in found], [2, 3, 7])  # line 6 has a good name
+        self.assertIn("only checks truthiness", found[1][1])
+
+    def test_sleep_inside_a_string_is_not_flagged(self):
+        import tempfile
+        f = Path(tempfile.mkdtemp()) / "test_x.py"
+        f.write_text('def test_timeout_names_the_prompt():\n    run("import time; time.sleep(5)")\n    assert ok is False\n')
+        self.assertEqual(tw.lint_file(f), [])
 
 
 class Detect(unittest.TestCase):
