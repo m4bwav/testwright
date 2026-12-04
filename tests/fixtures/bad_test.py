@@ -13,3 +13,10 @@ def test_no_assert():
 
 def test_good():
     assert add(1, 2) == 3
+
+def test1():
+    time.sleep(2)
+    assert fetch() == "ok"
+
+def test_works():
+    assert add(2, 2) == 4

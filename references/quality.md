@@ -1,6 +1,6 @@
 # Suite quality
 
-1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions. Fix each or say why it stays.
+1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, vague test names. Fix each or say why it stays.
 2. Mutation testing on changed code only (full runs take hours):
    - .NET: `dotnet stryker --since:main --reporter json --reporter html` (Stryker.NET).
    - JS/TS: `npx stryker run --incremental` (StrykerJS).
