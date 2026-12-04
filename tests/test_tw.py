@@ -1,4 +1,5 @@
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the Model tests)
+# harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (NewFail tests)
 import io
 import json
 import sys
@@ -344,6 +345,54 @@ class OldFail(unittest.TestCase):
             code, out = run("oldfail", "lib.py", "t.py", "--cmd", f'"{sys.executable}" t.py', "--dir", d)
             self.assertEqual(code, 0, out)  # old run: t.py missing -> exit != 0
             self.assertTrue(Path(d, "t.py").exists())
+
+
+class NewFail(unittest.TestCase):
+    CHECK = ("import sys\n"
+             "bad = [l for l in open('doc.txt') if 'BAD' in l]\n"
+             "[print(f'doc.txt:{i}: BAD {l.split()[1]}') for i, l in enumerate(bad)]\n"
+             "sys.exit(1 if bad else 0)\n")
+
+    def _repo(self, d):
+        def git(*a):
+            subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
+        git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
+        Path(d, "check.py").write_text(self.CHECK)
+        Path(d, "doc.txt").write_text("BAD one\nok\nBAD two\n")
+        git("add", "."); git("commit", "-qm", "template with two old errors")
+
+    def test_only_new_finding_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d)
+            Path(d, "doc.txt").write_text("ok\nBAD one\nBAD two\nBAD three\n")
+            code, out = run("newfail", "--cmd", f'"{sys.executable}" check.py', "--dir", d, "--json")
+            self.assertEqual(code, 1, out)
+            rep = json.loads(out)
+            self.assertEqual(rep["new"], ["doc.txt:N: BAD three"])
+            self.assertEqual(rep["kept"], 2)
+
+    def test_old_failures_alone_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._repo(d)
+            Path(d, "doc.txt").write_text("BAD two\nfine\nBAD one\n")
+            code, out = run("newfail", "--cmd", f'"{sys.executable}" check.py', "--dir", d)
+            self.assertEqual(code, 0, out)
+            self.assertIn("every failure was there before the edit", out)
+
+    def test_saved_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            b, a = Path(d, "b.txt"), Path(d, "a.txt")
+            b.write_text("x.xml line 3: bad attr\nx.xml line 9: bad attr\n2 errors in 0.5s\n")
+            a.write_text("x.xml line 4: bad attr\nx.xml line 10: bad attr\n2 errors in 0.7s\n")
+            code, out = run("newfail", "--before", str(b), "--after", str(a))
+            self.assertEqual(code, 0, out)
+            a.write_text("x.xml line 4: bad attr\n1 errors in 0.2s\n")
+            code, out = run("newfail", "--before", str(b), "--after", str(a), "--json")
+            self.assertEqual(json.loads(out)["fixed"], ["x.xml line N: bad attr"])
+
+    def test_usage(self):
+        code, _ = run("newfail")
+        self.assertEqual(code, 2)
 
 
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (serve tests)

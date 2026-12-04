@@ -23,8 +23,12 @@ Commands:
   serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...
                                 start servers, wait for their ports, run COMMAND, kill the server
                                 process trees, exit with COMMAND's code (2 if a port never opens)
+  newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
+                                run a check (lint, validator, test run) at REF and on the working files,
+                                or compare two saved outputs; report only the findings the edit added
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
+# harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (newfail)
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
 # harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
@@ -594,6 +598,95 @@ def oldfail(files, cmd, base, cwd, as_json):
     return 0 if verdict == "PROVEN" and intact else 1
 
 
+# ---------- newfail ----------
+# A check that already fails before the edit (a template with schema errors, a repo with old lint
+# findings, a red test) must not be blamed on the edit, and a new failure must not hide among the old
+# ones. Run the same check on the baseline and after, normalise each output line (line and column
+# numbers, durations, the two roots), and diff them as multisets: new, fixed, kept.
+_NF_SUBS = [(re.compile(r"(?<=[:(])\d+(?=[:),]|$)"), "N"), (re.compile(r"\bline \d+", re.I), "line N"),
+            (re.compile(r"\bcol(?:umn)? \d+", re.I), "col N"),
+            (re.compile(r"\b\d+(?:\.\d+)?\s?(?:ms|s|sec|seconds)\b"), "T"),
+            (re.compile(r"0x[0-9a-fA-F]+"), "0xN"),
+            # summary counts ("24 finding(s)", "3 failed, 10 passed") change with every edit
+            (re.compile(r"\b\d+(?= (?:findings?|finding\(s\)|failed|failures?|passed|errors?|warnings?|"
+                        r"tests?|problems?|skipped)\b)", re.I), "N")]
+
+
+def _nf_norm(text, roots, match):
+    rx = re.compile(match) if match else None
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or (rx and not rx.search(line)):
+            continue
+        line = line.replace(os.sep, "/") if os.sep != "/" else line
+        for r in roots:
+            line = line.replace(r, "<root>")
+        for pat, rep in _NF_SUBS:
+            line = pat.sub(rep, line)
+        out.append(line)
+    return out
+
+
+def _nf_run(cmd, cwd):
+    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
+    return r.returncode, r.stdout + r.stderr
+
+
+def newfail(cmd, base, cwd, match, before, after, as_json):
+    from collections import Counter
+    roots = []
+    if before or after:
+        if not (before and after) or cmd:
+            raise ValueError("give --cmd, or --before and --after together")
+        b_text = Path(before).read_text(encoding="utf-8", errors="replace")
+        a_text = Path(after).read_text(encoding="utf-8", errors="replace")
+        b_rc = a_rc = None
+    else:
+        if not cmd:
+            raise ValueError("give --cmd, or --before and --after together")
+        cwd = Path(cwd).resolve()
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+        if top.returncode:
+            raise ValueError("not a git repository")
+        root = Path(top.stdout.strip()).resolve()
+        rel = cwd.relative_to(root)
+        tmp = Path(tempfile.mkdtemp(prefix="tw-newfail-"))
+        wt = tmp / "base"
+        g = subprocess.run(["git", "worktree", "add", "--detach", "-q", str(wt), base], cwd=root,
+                           capture_output=True, text=True)
+        if g.returncode:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise ValueError(f"cannot check out {base}: {g.stderr.strip()}")
+        try:
+            b_rc, b_text = _nf_run(cmd, wt / rel)
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=root, capture_output=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+        a_rc, a_text = _nf_run(cmd, cwd)
+        # longest first, so a subfolder root is replaced before its parent
+        roots = sorted({p.as_posix() for p in (wt / rel, wt, cwd, root)}, key=len, reverse=True)
+    b = Counter(_nf_norm(b_text, roots, match))
+    a = Counter(_nf_norm(a_text, roots, match))
+    new = sorted((a - b).elements())
+    fixed = sorted((b - a).elements())
+    kept = sum((a & b).values())
+    rep = {"base": before if before else base, "before_exit": b_rc, "after_exit": a_rc, "new": new,
+           "fixed": fixed, "kept": kept, "before_lines": sum(b.values()), "after_lines": sum(a.values())}
+    if as_json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print(f"before: {rep['before_lines']} lines (exit {b_rc}), after: {rep['after_lines']} lines (exit {a_rc})")
+        print(f"kept {kept} (there before the edit), fixed {len(fixed)}, new {len(new)}")
+        for line in new:
+            print(f"  NEW   {line}")
+        for line in fixed:
+            print(f"  FIXED {line}")
+        if not new and a_rc:
+            print("the check still fails, but every failure was there before the edit")
+    return 1 if new else 0
+
+
 # --- model: exhaustive walk of a declared flow table ---
 # Report and chart conventions (view names, shortest path, hidden steps, path classes) follow the
 # TLC reports of kevintngo/statechart-art (MIT); the code here is written fresh and needs no TLA+ or Java.
@@ -905,6 +998,9 @@ def main(argv=None):
     p = sub.add_parser("oldfail"); p.add_argument("files", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
     p.add_argument("--base", default="HEAD"); p.add_argument("--dir", default=".")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("newfail"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("--base", default="HEAD")
+    p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
+    p.add_argument("--after"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
     p = sub.add_parser("crap"); p.add_argument("paths", nargs="*"); p.add_argument("--coverage")
@@ -938,6 +1034,8 @@ def main(argv=None):
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
             return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+        if a.cmd == "newfail":
+            return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json)
         if a.cmd == "serve":
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
