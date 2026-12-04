@@ -337,7 +337,7 @@ NEVER_FAIL = [
 ]
 # Fixed waits and vague test names. Technique adapted from github/awesome-copilot
 # instructions/qa-engineering-best-practices.instructions.md (MIT), written fresh.
-FIXED_WAIT = re.compile(r"(\btime\.sleep\(|Thread\.Sleep\(|await\s+Task\.Delay\(|\.waitForTimeout\(|"
+FIXED_WAIT = re.compile(r"(\btime\.sleep\(|Thread\.Sleep\(|await\s+Task\.Delay\(|\.waitForTimeout\(|\.wait_for_timeout\(|"
                         r"new Promise\(\s*\(?\w*\)?\s*=>\s*setTimeout\()")
 VAGUE_WORDS = {"", "it", "works", "basic", "simple", "stuff", "thing", "things", "check", "run", "foo", "bar",
                "tmp", "temp", "example", "sample", "case", "all", "something", "misc", "new", "one"}

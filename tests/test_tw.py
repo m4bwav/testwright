@@ -85,6 +85,12 @@ class Lint(unittest.TestCase):
         f.write_text('def test_timeout_names_the_prompt():\n    run("import time; time.sleep(5)")\n    assert ok is False\n')
         self.assertEqual(tw.lint_file(f), [])
 
+    def test_python_playwright_wait_for_timeout_is_flagged(self):
+        import tempfile
+        f = Path(tempfile.mkdtemp()) / "test_y.py"
+        f.write_text('def test_menu_opens(page):\n    page.wait_for_timeout(150)\n    assert page.title() == "x"\n')
+        self.assertEqual(tw.lint_file(f), [(2, "fixed sleep in a test; wait on a condition instead")])
+
 
 class Detect(unittest.TestCase):
     def test_python_and_plan(self):
