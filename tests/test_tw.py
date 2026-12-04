@@ -344,3 +344,52 @@ class OldFail(unittest.TestCase):
             code, out = run("oldfail", "lib.py", "t.py", "--cmd", f'"{sys.executable}" t.py', "--dir", d)
             self.assertEqual(code, 0, out)  # old run: t.py missing -> exit != 0
             self.assertTrue(Path(d, "t.py").exists())
+
+
+# harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (serve tests)
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Serve(unittest.TestCase):
+    def http(self, port):
+        return f'"{sys.executable}" -m http.server {port} --bind 127.0.0.1'
+
+    def fetch(self, port, code=0):
+        return [sys.executable, "-c",
+                f"import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:{port}/'); sys.exit({code})"]
+
+    def test_exit_code_propagated_and_server_gone(self):
+        port = _free_port()
+        code, _ = run("serve", "--server", self.http(port), "--port", str(port), "--", *self.fetch(port, 3))
+        self.assertEqual(code, 3)
+        self.assertFalse(tw._port_open(port))
+
+    def test_two_servers(self):
+        p1, p2 = _free_port(), _free_port()
+        cmd = [sys.executable, "-c",
+               f"import urllib.request as u; u.urlopen('http://127.0.0.1:{p1}/'); u.urlopen('http://127.0.0.1:{p2}/')"]
+        code, _ = run("serve", "--server", self.http(p1), "--port", str(p1),
+                      "--server", self.http(p2), "--port", str(p2), "--", *cmd)
+        self.assertEqual(code, 0)
+        self.assertFalse(tw._port_open(p1) or tw._port_open(p2))
+
+    def test_port_never_opens_times_out_and_kills(self):
+        import time
+        port = _free_port()
+        marker = Path(tempfile.mkdtemp()) / "alive"
+        loop = f'"{sys.executable}" -c "import time,pathlib; p=pathlib.Path(r\'{marker}\'); [p.write_text(str(i)) or time.sleep(0.2) for i in range(300)]"'
+        t0 = time.monotonic()
+        code, _ = run("serve", "--server", loop, "--port", str(port), "--timeout", "1.5", "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 2)
+        self.assertLess(time.monotonic() - t0, 15)
+        time.sleep(0.6)
+        before = marker.read_text()
+        time.sleep(0.8)
+        self.assertEqual(marker.read_text(), before)  # server no longer writing
+
+    def test_usage(self):
+        self.assertEqual(run("serve", "--server", "x", "--", "y")[0], 2)

@@ -20,6 +20,9 @@ Commands:
                                 Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
   dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]
                                 near-duplicate Python functions by structural Jaccard
+  serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...
+                                start servers, wait for their ports, run COMMAND, kill the server
+                                process trees, exit with COMMAND's code (2 if a port never opens)
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
@@ -815,6 +818,73 @@ def model(path, mermaid, max_states, as_json):
     return 1 if rep["breaks"] else 0
 
 
+# harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
+def _port_open(port, host="127.0.0.1"):
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _start_server(cmd):
+    import subprocess
+    if os.name == "nt":
+        return subprocess.Popen(cmd, shell=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(cmd, shell=True, start_new_session=True)
+
+
+def _kill_tree(proc):
+    import signal
+    import subprocess
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(10)
+    except (OSError, subprocess.TimeoutExpired):
+        proc.kill()
+
+
+def serve(servers, ports, timeout, command):
+    """Bring servers up, wait for each port, run command, tear servers down."""
+    import subprocess
+    import time
+    if command and command[0] == "--":
+        command = command[1:]
+    if not servers or len(servers) != len(ports) or not command:
+        print("error: give each --server a --port, and a command after --", file=sys.stderr)
+        return 2
+    procs = []
+    try:
+        for cmd, port in zip(servers, ports):
+            proc = _start_server(cmd)
+            procs.append(proc)
+            end = time.monotonic() + timeout
+            while not _port_open(port):
+                if proc.poll() is not None:
+                    print(f"serve: server exited ({proc.returncode}) before port {port} opened: {cmd}", file=sys.stderr)
+                    return 2
+                if time.monotonic() > end:
+                    print(f"serve: port {port} not open after {timeout}s: {cmd}", file=sys.stderr)
+                    return 2
+                time.sleep(0.2)
+            print(f"serve: port {port} up ({cmd})", file=sys.stderr)
+        return subprocess.call(command)
+    finally:
+        for proc in reversed(procs):
+            _kill_tree(proc)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tw.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -842,6 +912,10 @@ def main(argv=None):
     p = sub.add_parser("dupes"); p.add_argument("paths", nargs="*")
     p.add_argument("--threshold", type=float, default=0.82); p.add_argument("--min-lines", type=int, default=4)
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("serve"); p.add_argument("--server", action="append", default=[])
+    p.add_argument("--port", action="append", type=int, default=[])
+    p.add_argument("--timeout", type=float, default=30.0)
+    p.add_argument("command", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "detect":
@@ -863,6 +937,8 @@ def main(argv=None):
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
             return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+        if a.cmd == "serve":
+            return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json)
         if a.cmd in ("crap", "dupes"):
