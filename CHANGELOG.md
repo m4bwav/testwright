@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.11 (2026-12-04)
+- New `tw.py serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...`: starts each server, waits until its port on 127.0.0.1 accepts connections (exit 2 on timeout or if the server dies first), runs COMMAND, then kills each server's whole process tree (taskkill /T /F on Windows, the process group on POSIX) and exits with COMMAND's code. Reason: anthropics/skills webapp-testing (Apache-2.0, harvested 2026-12-04) wraps browser tests in a server lifecycle helper; testwright had no way to run tests against a live server without hand-started background processes. Written fresh. Tested: four new tests (exit code 3 propagated, two servers, a port that never opens times out and the server stops, usage); held out: a `python -m http.server` on port 8731 fetched with curl gave 200, exit 0, 1.2 s, no listener left.
+
 ## 0.1.10 (2026-12-04)
 - `tw.py plan` counts a source file as tested when a test imports it (Python import or from, JS require or import from) or names its file, not only when a test file shares its stem. It also judges test directories on the path inside the repo, so a repo whose folder name contains "test" (testwright itself) no longer reads as all tests and plans nothing. Reason: github/awesome-copilot skills/test-gap-audit (MIT, harvested 2026-12-04) maps source to tests by name, mirrored path and imports. Written fresh. Tested: on six of Mark's repos 24 of 39 NO TEST rows were files a test imports or names; after the change 0 of 18 are, and testwright's own plan went from 0 rows to 5. Held out: chainwright 6 to 0 NO TEST, fractalwright 13 to 2.
 
