@@ -25,6 +25,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
 # harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
+# harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 import argparse
 import ast
 import json
