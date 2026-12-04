@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.9 (2026-12-04)
+- `tw.py lint` also flags Playwright's Python `page.wait_for_timeout(...)` as a fixed sleep; only the JS spelling `waitForTimeout` was caught. Reason: github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT, harvested 2026-12-04) says to rely on auto-waiting, and Mark's Playwright code is mostly Python. Written fresh. Tested: fixed-sleep findings went from 6 to 36 across askwright (6 to 16), studyquest (0 to 18) and fractalwright (0 to 2); spot checks were real waits. Role versus CSS locators were measured (37 user-facing locator calls against about 517 CSS-string calls) but left alone: the pages are Mark's own with stable ids, so a locator rule would mostly be noise.
+
 ## 0.1.8 (2026-12-04)
 - `tw.py lint` also flags `toBeTruthy()`/`toBeFalsy()` checks, fixed sleeps in tests (`time.sleep`, `Thread.Sleep`, `await Task.Delay`, `waitForTimeout`, a setTimeout promise; not inside a string), and vague test names (`test1`, `test_works`, `it('check')`). Reason: the test review checklist in github/awesome-copilot instructions/qa-engineering-best-practices.instructions.md (MIT, harvested 2026-12-04) lists these, and lint caught none of them. Written fresh. Tested: on six of Mark's repos the new rules found 9 sleeps and 1 vague name (askwright `test_new`); one sleep inside a subprocess string in evergreen was a false positive and is now skipped.
 
