@@ -104,6 +104,18 @@ class Detect(unittest.TestCase):
         self.assertEqual(rows[0]["file"], "shop.py")
         self.assertFalse(rows[0]["has_test"])
 
+    def test_plan_counts_imports_and_ignores_root_name(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp()) / "testwright-like"
+        (d / "pkg").mkdir(parents=True)
+        (d / "tests").mkdir()
+        (d / "pkg" / "billing.py").write_text("def refund(wallet, price):\n    wallet.balance += price\n")
+        (d / "pkg" / "orphan.py").write_text("def pay(price):\n    return price\n")
+        (d / "tests" / "test_all.py").write_text("from pkg import billing\n\ndef test_refund():\n    assert billing\n")
+        code, out = run("plan", str(d), "--json")
+        rows = {r["file"].replace("\\", "/"): r["has_test"] for r in json.loads(out)}
+        self.assertEqual(rows, {"pkg/billing.py": True, "pkg/orphan.py": False})
+
 
 
 class BarePytestDetect(unittest.TestCase):

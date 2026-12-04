@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.10 (2026-12-04)
+- `tw.py plan` counts a source file as tested when a test imports it (Python import or from, JS require or import from) or names its file, not only when a test file shares its stem. It also judges test directories on the path inside the repo, so a repo whose folder name contains "test" (testwright itself) no longer reads as all tests and plans nothing. Reason: github/awesome-copilot skills/test-gap-audit (MIT, harvested 2026-12-04) maps source to tests by name, mirrored path and imports. Written fresh. Tested: on six of Mark's repos 24 of 39 NO TEST rows were files a test imports or names; after the change 0 of 18 are, and testwright's own plan went from 0 rows to 5. Held out: chainwright 6 to 0 NO TEST, fractalwright 13 to 2.
+
 ## 0.1.9 (2026-12-04)
 - `tw.py lint` also flags Playwright's Python `page.wait_for_timeout(...)` as a fixed sleep; only the JS spelling `waitForTimeout` was caught. Reason: github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT, harvested 2026-12-04) says to rely on auto-waiting, and Mark's Playwright code is mostly Python. Written fresh. Tested: fixed-sleep findings went from 6 to 36 across askwright (6 to 16), studyquest (0 to 18) and fractalwright (0 to 2); spot checks were real waits. Role versus CSS locators were measured (37 user-facing locator calls against about 517 CSS-string calls) but left alone: the pages are Mark's own with stable ids, so a locator rule would mostly be noise.
 
