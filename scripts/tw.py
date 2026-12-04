@@ -26,6 +26,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
 # harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
+# harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
 import argparse
 import ast
 import json
@@ -417,11 +418,24 @@ RISK = [
 SRC_EXT = {".cs", ".ts", ".tsx", ".js", ".mjs", ".py", ".luau", ".lua"}
 
 
+def referenced(f, test_body):
+    """True when test code imports the module (Python, JS/TS, C# using) or names its file."""
+    stem = re.escape(f.stem)
+    rx = (r"(\bimport\s+[\w.]*\b%s\b|\bfrom\s+[\w.]*\b%s\b|\bfrom\s+[\w.]+\s+import\s+[^\n]*\b%s\b"
+          r"|require\(\s*['\"][^'\"]*\b%s(\.\w+)?['\"]|from\s+['\"][^'\"]*\b%s(\.\w+)?['\"]"
+          r"|\b%s\b)") % (stem, stem, stem, stem, stem, re.escape(f.name))
+    return re.search(rx, test_body) is not None
+
+
 def plan(root, top, as_json):
     root = Path(root)
     files = [f for f in walk(root) if f.suffix in SRC_EXT]
-    tests = [f for f in files if TEST_FILE.match(f.name) or "test" in str(f.parent).lower()]
+    # Test directories are judged on the path inside root, so a repo named testwright is not all tests.
+    tests = [f for f in files if TEST_FILE.match(f.name)
+             or "test" in str(f.parent.relative_to(root)).lower()]
     test_text = " ".join(f.stem.lower() for f in tests)
+    # A test that imports a module or names its file covers it even when no test file shares its stem.
+    test_body = "\n".join(f.read_text(encoding="utf-8", errors="ignore") for f in tests)
     rows = []
     for f in files:
         if f in tests:
@@ -435,7 +449,7 @@ def plan(root, top, as_json):
                 why.append(label)
         if not score:
             continue
-        covered = f.stem.lower() in test_text
+        covered = f.stem.lower() in test_text or referenced(f, test_body)
         if not covered:
             score *= 2
         rows.append({"file": str(f.relative_to(root)), "score": score, "risks": why,
