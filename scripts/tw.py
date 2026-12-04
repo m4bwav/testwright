@@ -30,6 +30,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: kitaekatt-code-metrics https://github.com/kitaekatt/plugins-kit/tree/main/plugins/clean-code-kit tier - 2026-11-28 (crap and dupes, in metrics.py)
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 # harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
+# harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
 import argparse
 import ast
 import json
