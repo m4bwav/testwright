@@ -1,4 +1,4 @@
-// Fixture for tw.py lint. Technique adapted from github/awesome-copilot instructions/qa-engineering-best-practices.instructions.md (MIT)
+// Fixture for tw.py lint (harvest ac-qa-practices). Technique adapted from github/awesome-copilot https://github.com/github/awesome-copilot/tree/main/instructions/qa-engineering-best-practices.instructions.md (MIT)
 test('check', () => {
   expect(load()).toBeTruthy();
 });
