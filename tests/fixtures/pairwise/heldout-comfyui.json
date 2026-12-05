@@ -1,0 +1,2 @@
+{"parameters": {"host": ["mac", "windows"], "model": ["z-image", "flux", "sdxl", "minimax-h3"], "size": ["512", "768", "1024", "1536"], "steps": ["4", "8", "20"], "output": ["png", "webp", "mp4"]},
+ "constraints": [{"if": {"model": "minimax-h3"}, "forbid": {"host": "mac"}}, {"if": {"model": "minimax-h3"}, "forbid": {"output": "png"}}, {"if": {"model": "z-image"}, "forbid": {"output": "mp4"}}, {"if": {"model": "flux"}, "forbid": {"output": "mp4"}}, {"if": {"model": "sdxl"}, "forbid": {"output": "mp4"}}]}

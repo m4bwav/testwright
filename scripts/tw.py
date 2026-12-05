@@ -18,6 +18,8 @@ Commands:
                                 fire, the shortest path to each broken rule, a Mermaid state chart
   crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]
                                 Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
+  pairwise MODEL.json|- [--seed N] [--json]
+                                all-pairs case table with if/forbid constraints and a coverage check
   dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]
                                 near-duplicate Python functions by structural Jaccard
   serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...
@@ -1009,6 +1011,8 @@ def main(argv=None):
     p = sub.add_parser("dupes"); p.add_argument("paths", nargs="*")
     p.add_argument("--threshold", type=float, default=0.82); p.add_argument("--min-lines", type=int, default=4)
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("pairwise"); p.add_argument("model"); p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("serve"); p.add_argument("--server", action="append", default=[])
     p.add_argument("--port", action="append", type=int, default=[])
     p.add_argument("--timeout", type=float, default=30.0)
@@ -1040,6 +1044,9 @@ def main(argv=None):
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json)
+        if a.cmd == "pairwise":
+            import pairwise
+            return pairwise.run(a.model, a.seed, a.json)
         if a.cmd in ("crap", "dupes"):
             import metrics
             if a.cmd == "crap":

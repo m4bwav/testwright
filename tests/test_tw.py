@@ -1,5 +1,6 @@
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the Model tests)
 # harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (NewFail tests)
+# harvestwright: acs-pypict https://github.com/omkamal/pypict-claude-skill tier - 2026-12-04 (Pairwise tests)
 import io
 import json
 import sys
@@ -137,6 +138,33 @@ class UnknownStackDetect(unittest.TestCase):
         code, out = run("detect", str(d))
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)[0]["stack"], "unknown")
+
+
+class Pairwise(unittest.TestCase):
+    def rep(self, name):
+        code, out = run("pairwise", str(FX / "pairwise" / name), "--json")
+        return code, json.loads(out)
+
+    def test_testwright_matrix(self):
+        code, r = self.rep("testwright.json")
+        self.assertEqual((code, r["full_product"], r["rows"], r["all_pairs"]), (0, 180, 30, True))
+
+    def test_evergreen_matrix(self):
+        code, r = self.rep("evergreen.json")
+        self.assertEqual((code, r["full_product"], r["rows"], r["all_pairs"]), (0, 216, 24, True))
+
+    def test_constraints_never_broken(self):
+        code, r = self.rep("constrained.json")
+        self.assertEqual((code, r["all_pairs"], r["constraint_breaks"]), (0, True, 0))
+        for c in r["cases"]:
+            self.assertFalse(c["stack"] == "unity" and c["os"] == "linux")
+            self.assertFalse(c["stack"] == "dotnet" and c["os"] == "mac" and c["runner"] == "ci")
+
+    def test_unreachable_pair_reported_and_markdown(self):
+        code, r = self.rep("heldout-comfyui.json")
+        self.assertEqual(r["unreachable_pairs"], [["host", "mac", "output", "mp4"]])
+        code, out = run("pairwise", str(FX / "pairwise" / "constrained.json"))
+        self.assertIn("| # | stack | os | runner |", out)
 
 
 if __name__ == "__main__":

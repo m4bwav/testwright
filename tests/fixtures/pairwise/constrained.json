@@ -1,0 +1,2 @@
+{"parameters": {"stack": ["python", "dotnet", "unity"], "os": ["windows", "mac", "linux"], "runner": ["local", "ci"]},
+ "constraints": [{"if": {"stack": "unity"}, "forbid": {"os": "linux"}}, {"if": {"stack": "dotnet", "os": "mac"}, "forbid": {"runner": "ci"}}]}

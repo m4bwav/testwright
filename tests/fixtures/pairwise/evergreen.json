@@ -1,0 +1,1 @@
+{"parameters": {"harness": ["claude-code", "copilot", "codex", "cursor", "gemini", "cowork"], "case": ["trigger", "decoy", "action", "outcome"], "os": ["windows", "mac", "linux"], "model": ["small", "mid", "large"]}}
