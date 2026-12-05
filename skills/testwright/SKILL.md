@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.1.13
+  version: 0.1.14
 ---
 
 # testwright
@@ -30,6 +30,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
    A bug fix is proven only when its test fails on the old code: `TW oldfail src/fix.py tests/test_fix.py --cmd "pytest tests/test_fix.py"` runs the command with the fix, puts those files back to `--base` (default HEAD) in place, runs it again and restores them. PROVEN, NOT PROVEN (the test passes on the old code too) or FIX FAILS. Never prove it with git stash; other sessions share the stash.
    When a check already fails before your edit (old lint findings, a template or input file with its own validation errors, a red suite), judge the edit by what it added: `TW newfail --cmd "<check>" [--base REF] [--match RE]` runs the check in a temporary worktree at REF (default HEAD) and on the working files, strips line numbers, durations and counts, and lists NEW, FIXED and kept lines; exit 1 only on new ones. For a check with no git history (a file built from a template), save both outputs and run `TW newfail --before template.out --after output.out`. Never call an edit clean because the total went down, and never blame it for failures the baseline already had.
    Tests that need a live server (a dev site, an API, a Playwright run): `TW serve --server "npm run dev" --port 5173 [--server CMD --port N] [--timeout 30] -- pytest e2e` starts each server, waits until its port accepts connections, runs the command, kills every server process tree and exits with the command's code (2 if a port never opens). No hand-run background servers left behind.
+   Debug a failure: trace back from where it shows to where the bad value started (symptom, its caller, the value passed in, its origin), fix it there, then add a guard at each layer it passed through. A test that passes alone but fails in the suite: `TW polluter tests/test_*.py --cmd "pytest {}" --victim tests/test_b.py` halves the tests run before it (about log2(n) runs) and names the polluter; `--exists .git` instead names the first test that leaves a path behind. Exit 1 found, 0 clean, 2 the victim fails alone. A bad commit: `git bisect run <test command>`.
 4. Report failures with file, test name and first message line. A flaky test is a bug to report, never a pass; do not raise retries to hide it.
 
 ## 3. Coverage on the change
