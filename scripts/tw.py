@@ -28,8 +28,12 @@ Commands:
   newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
                                 run a check (lint, validator, test run) at REF and on the working files,
                                 or compare two saved outputs; report only the findings the edit added
+  polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]
+                                which test leaves PATH behind (one by one), or which earlier test makes
+                                TEST fail (halving, about log2(n) runs); exit 1 found, 0 clean, 2 alone
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
+# harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
 # harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (newfail)
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
@@ -1013,6 +1017,8 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("pairwise"); p.add_argument("model"); p.add_argument("--seed", type=int, default=0)
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("polluter"); p.add_argument("tests", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
+    p.add_argument("--exists"); p.add_argument("--victim"); p.add_argument("--dir"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("serve"); p.add_argument("--server", action="append", default=[])
     p.add_argument("--port", action="append", type=int, default=[])
     p.add_argument("--timeout", type=float, default=30.0)
@@ -1044,6 +1050,9 @@ def main(argv=None):
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json)
+        if a.cmd == "polluter":
+            import polluter
+            return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)
         if a.cmd == "pairwise":
             import pairwise
             return pairwise.run(a.model, a.seed, a.json)
