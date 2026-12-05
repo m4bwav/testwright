@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.15 (2026-12-04)
+- `tw.py pairwise` edge cases: a model with one parameter now lists each allowed value as a case (it returned 0 rows), and constraints that forbid every combination print a warning on stderr and exit 2 instead of exiting 0 with an empty table. Reason: an independent check of the 0.1.13 pairwise command found both. Tested: two new tests.
+
 ## 0.1.14 (2026-12-04)
 - New `tw.py polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]`: with `--exists`, runs each test alone and names the first after which PATH exists; with `--victim`, checks the victim alone (exit 2 if it fails there), then halves the tests run before it, keeping the half that still breaks it, and names the polluter in about log2(n) runs (JOINT when no single test does it). Exit 1 found, 0 clean. Code in `scripts/polluter.py`. SKILL.md section 2 gains a "Debug a failure" line: trace back to the origin, fix there, guard each layer, `git bisect run` for a bad commit. Reason: obra/superpowers systematic-debugging (MIT, Jesse Vincent, harvested 2026-12-04) has root-cause tracing and a find-polluter.sh that is npm-only and linear; testwright had no debugging step and no way to find a test that pollutes another. Written fresh, any runner through `{}`. Tested: eight new tests. Tuning suite (8 tests, polluter third): one-by-one 4 runs, polluter 5. Held out: 16 tests, polluter eleventh, culprit named both ways, one-by-one 12 runs, polluter 6.
 

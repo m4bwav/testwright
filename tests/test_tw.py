@@ -166,6 +166,28 @@ class Pairwise(unittest.TestCase):
         code, out = run("pairwise", str(FX / "pairwise" / "constrained.json"))
         self.assertIn("| # | stack | os | runner |", out)
 
+    def model(self, obj):
+        import tempfile
+        d = tempfile.mkdtemp()
+        f = Path(d) / "m.json"
+        f.write_text(json.dumps(obj), encoding="utf-8")
+        return str(f)
+
+    def test_single_parameter_lists_each_value(self):
+        code, out = run("pairwise", self.model({"parameters": {"os": ["win", "mac", "linux"]}}), "--json")
+        r = json.loads(out)
+        self.assertEqual((code, r["rows"]), (0, 3))
+        self.assertEqual([c["os"] for c in r["cases"]], ["win", "mac", "linux"])
+
+    def test_forbid_all_exits_2(self):
+        m = {"parameters": {"a": ["x"], "b": ["y"]}, "constraints": [{"if": {"a": "x"}, "forbid": {"b": "y"}}]}
+        err = io.StringIO()
+        from contextlib import redirect_stderr
+        with redirect_stderr(err):
+            code, out = run("pairwise", self.model(m))
+        self.assertEqual(code, 2)
+        self.assertIn("forbid every combination", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

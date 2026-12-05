@@ -67,6 +67,9 @@ def generate(params, cons, seed=0, tries=30):
     todo = required_pairs(params, cons)
     impossible = set()
     rows = []
+    if len(names) == 1:
+        n = names[0]
+        return [{n: v} for v in params[n] if not _violates({n: v}, cons)], []
     while todo - impossible:
         open_pairs = sorted(todo - impossible, key=repr)
         best, best_gain = None, 0
@@ -113,6 +116,9 @@ def run(src, seed, as_json, out=None):
     out = out or sys.stdout
     params, cons = load_model(src)
     rows, impossible = generate(params, cons, seed)
+    if not rows:
+        print("pairwise: the constraints forbid every combination; no valid case", file=sys.stderr)
+        return 2
     req, missing = coverage(params, cons, rows)
     full = 1
     for v in params.values():
