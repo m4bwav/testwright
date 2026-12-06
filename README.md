@@ -17,6 +17,8 @@ Not for skill evals (evergreen-test).
 
 ## Install
 
+New to this? Start with [Getting started](https://github.com/m4bwav/testwright/wiki/Getting-Started).
+
 ```
 claude plugin marketplace add m4bwav/testwright
 claude plugin install testwright@testwright
@@ -41,7 +43,7 @@ python scripts/tw.py crap src --coverage coverage.json
 python scripts/tw.py dupes src
 ```
 
-Python 3.9 or later, standard library only. diff-cover is used when installed.
+[Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.
 
 ## License
 
