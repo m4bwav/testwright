@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.0 (2026-12-12)
+- Bug hunt mode. New `tw.py hunt init|pick|record|variant|report|catalog` (code in `scripts/hunt.py`): a per-product ledger of 23 strategies filtered by product kind, picked by Thompson sampling over bugs per run (Gamma-Poisson, priors from the catalog), so strategies that find bugs in this product get more rounds, untried ones still get turns and dry ones sink. Each confirmed bug can add a sibling strategy from its root cause. New `references/bughunt.md`: the loop (map, pick, time-boxed hunt, confirm with a minimal repro, record, grow, review), oracles, and the strategy catalog per product kind. SKILL.md section 7. Reason: Mark asked for a self-improving bug hunting mode for games, websites and frameworks. Research: 2026 agentic bug finding grounds LLM guesses in execution (FuzzingBrain V2, agentic fuzzing from a reference bug); curiosity-driven game agents (Gordillo et al., CCPT, CA2). Tested: five new tests (kind filter, learning shifts picks toward the strategy that found bugs and away from the dry one, variant and report, usage errors). A hunt on a real product is not run yet.
+
 ## 0.1.15 (2026-12-04)
 - `tw.py pairwise` edge cases: a model with one parameter now lists each allowed value as a case (it returned 0 rows), and constraints that forbid every combination print a warning on stderr and exit 2 instead of exiting 0 with an empty table. Reason: an independent check of the 0.1.13 pairwise command found both. Tested: two new tests.
 
