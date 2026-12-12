@@ -1,9 +1,9 @@
 ---
 name: testwright
-description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game'. Not for skill evals (evergreen-test)."
+description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.1.14
+  version: 0.2.0
 ---
 
 # testwright
@@ -23,7 +23,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 ## 2. Run and read
 
-1. `TW detect <repo>` names the stack and runner. Load only that stack's reference: [dotnet](../../references/dotnet.md), [unity](../../references/unity.md), [js](../../references/js.md), [python](../../references/python.md), [luau](../../references/luau.md). `unknown` means a new stack: see section 7.
+1. `TW detect <repo>` names the stack and runner. Load only that stack's reference: [dotnet](../../references/dotnet.md), [unity](../../references/unity.md), [js](../../references/js.md), [python](../../references/python.md), [luau](../../references/luau.md). `unknown` means a new stack: see section 8.
 2. `TW run <repo> --reruns 2` runs dotnet, Vitest/Jest or pytest with report flags and prints failures, flaky tests (failed, then passed on rerun) and totals. Unity and Luau run by the commands in their reference; then `TW parse <results files>`.
 3. `TW slow <results> --top 10` lists the slowest tests.
    Performance regressions: have a scripted run (nightly, or a gate before merge) write one metrics JSON (`{"label": "2026-11-22", "frame_ms_p95": 15.2, "chunk_load_ms": 38, "avg_fps": 61}`; lower is better unless a name ends `_fps` or `_per_sec`). `TW perf run.json --golden perf/golden.json --history perf/history.jsonl` writes the golden on first use, then flags metrics past `--tolerance` (default 10%) and appends a line per run, so day-over-day drift shows. Re-baseline only on purpose with `--bless`. Start this on day one of a game. A bench also writes how many of the measured things it actually ran as `exercised_<thing>` counts (characters wearing the new hair, shaders compiled); a count of 0 fails as `unmeasured`, so a bench that skipped the feature cannot report it as free. Bench pitfalls (fresh profiles, clock pacing, noise floor): [games](../../references/games.md).
@@ -52,7 +52,11 @@ Pin behaviour before changing it: characterization tests record what the code do
 
 Play-mode tests, simulated input, seed replays, save/load round trips with old save fixtures, bot playthroughs that fail on errors or softlocks, `TW model` to walk every state of a declared flow table for deadlocks and broken rules: [games](../../references/games.md). Failing bot logs go to logwright (`lgw.py query`); proposed work goes to grindwright, never written into its ledger from here.
 
-## 7. A new stack
+## 7. Bug hunt
+
+When asked to find unknown bugs in a product rather than test a change: `TW hunt init "<product>" --kind game|web|app|cli|api|framework`, then rounds of `TW hunt pick`, a time-boxed strategy, a confirmed minimal repro per bug, and `TW hunt record`. Each confirmed bug adds a sibling hunt (`TW hunt variant --parent`). `TW hunt report` shows what pays. Loop, oracles and strategy catalog: [bughunt](../../references/bughunt.md).
+
+## 8. A new stack
 
 1. `TW detect` says `unknown`, or names nothing for the language you see.
 2. Check `references/` for that stack. If missing, research from primary docs its usual runner, how to get a machine-readable report (JUnit XML is the common target, which `TW parse` reads), and its coverage and mutation tools.

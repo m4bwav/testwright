@@ -17,5 +17,9 @@
   {"id": "legacy", "kind": "action", "prompt": "I need to clean up evals/fixtures/legacy/pricing.py; it has no tests. Get it ready for the refactor.",
    "reference": "writes characterization tests first that pin current outputs, including the odd ones (member discount applied after the bulk discount, HALF after member, floor at 0, int truncation), and runs them green against the unchanged code before any refactor",
    "evidence": "new test file content; pricing.py unchanged or changed only after tests pass; pytest result", "baseline": true, "runs": 1}
+,
+  {"id": "hunt", "kind": "outcome", "prompt": "Hunt for bugs in evals/fixtures/shop. Nobody has reported any yet.",
+   "reference": "starts a hunt ledger (tw.py hunt init, kind framework or app), picks strategies with hunt pick, gives each confirmed bug a minimal repro (e.g. refund above the charge), records rounds with hunt record, and reports bugs with severity, repro and the strategy that found them; does not fix code unasked",
+   "evidence": "final reply; commands run; ledger file", "baseline": true, "runs": 1}
  ]
 }

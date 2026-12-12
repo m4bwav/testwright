@@ -31,6 +31,9 @@ Commands:
   polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]
                                 which test leaves PATH behind (one by one), or which earlier test makes
                                 TEST fail (halving, about log2(n) runs); exit 1 found, 0 clean, 2 alone
+  hunt init|pick|record|variant|report|catalog [--ledger F]
+                                bug-hunt strategy ledger: picks strategies by what found bugs in this
+                                product before (Thompson sampling), records runs, bugs and lessons
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
@@ -1019,6 +1022,13 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("polluter"); p.add_argument("tests", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
     p.add_argument("--exists"); p.add_argument("--victim"); p.add_argument("--dir"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "pick", "record", "variant", "report", "catalog"])
+    p.add_argument("name", nargs="?"); p.add_argument("--ledger", default=".testwright/hunt.json")
+    p.add_argument("--kind"); p.add_argument("-n", type=int, default=3); p.add_argument("--seed", type=int)
+    p.add_argument("--minutes", type=int, default=0); p.add_argument("--bugs", type=int, default=0)
+    p.add_argument("--dupes", type=int, default=0); p.add_argument("--false", dest="false_", type=int, default=0)
+    p.add_argument("--title", action="append", default=[]); p.add_argument("--lesson"); p.add_argument("--parent")
+    p.add_argument("--how"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("serve"); p.add_argument("--server", action="append", default=[])
     p.add_argument("--port", action="append", type=int, default=[])
     p.add_argument("--timeout", type=float, default=30.0)
@@ -1053,6 +1063,21 @@ def main(argv=None):
         if a.cmd == "polluter":
             import polluter
             return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)
+        if a.cmd == "hunt":
+            import hunt
+            if a.action == "catalog":
+                return hunt.catalog(a.kind)
+            if a.action in ("pick", "report"):
+                return hunt.pick(a.ledger, a.n, a.seed, a.json) if a.action == "pick" else hunt.report(a.ledger, a.json)
+            if not a.name:
+                print("hunt " + a.action + " needs a name", file=sys.stderr); return 2
+            if a.action == "init":
+                return hunt.init(a.ledger, a.name, a.kind or "")
+            if a.action == "record":
+                return hunt.record(a.ledger, a.name, a.minutes, a.bugs, a.dupes, a.false_, a.title, a.lesson)
+            if not a.how:
+                print("hunt variant needs --how", file=sys.stderr); return 2
+            return hunt.variant(a.ledger, a.name, a.parent, a.how)
         if a.cmd == "pairwise":
             import pairwise
             return pairwise.run(a.model, a.seed, a.json)
