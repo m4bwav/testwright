@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.2.0
+  version: 0.2.1
 ---
 
 # testwright
@@ -68,6 +68,7 @@ When asked to find unknown bugs in a product rather than test a change: `TW hunt
 - Test edits happen in a worktree and a PR, like any code change.
 - Never weaken or delete a failing assertion to get green; fix the code or report it.
 - Never skip or quarantine a test without saying so in the report.
+- Eval suites (scored model or prompt outputs): save the labels or expected outputs before the first scored run and record their sha256 in the notes. Count every label changed after a score was seen, and call scores on those inputs optimistic.
 - Browser end-to-end: drive Playwright (or the webapp-testing skill) under the same rules. Skill evals: evergreen-test.
 
 ## Maintenance
