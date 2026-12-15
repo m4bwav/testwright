@@ -31,12 +31,17 @@ Commands:
   polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]
                                 which test leaves PATH behind (one by one), or which earlier test makes
                                 TEST fail (halving, about log2(n) runs); exit 1 found, 0 clean, 2 alone
+  stress --gen "GEN {seed} {size}" --a FAST --b SLOW [--seeds N] [--sizes LO:HI] [--check C]
+                                run a fast solution against a trusted slow one on generated inputs,
+                                smallest sizes first; checkers tokens, exact, lines, icase, unordered,
+                                real:EPS; exit 1 with the first counterexample, 0 all agree
   hunt init|pick|record|variant|report|catalog [--ledger F]
                                 bug-hunt strategy ledger: picks strategies by what found bugs in this
                                 product before (Thompson sampling), records runs, bugs and lessons
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 """
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
+# harvestwright: ishandutta2007-awesome-competitive-programming-resources https://github.com/ishandutta2007/Awesome-Competitive-Programming-Resources tier - 2026-12-15 (stress, in stress.py)
 # harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (newfail)
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
@@ -1022,6 +1027,10 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("polluter"); p.add_argument("tests", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
     p.add_argument("--exists"); p.add_argument("--victim"); p.add_argument("--dir"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("stress"); p.add_argument("--gen"); p.add_argument("--a", dest="a_cmd"); p.add_argument("--b", dest="b_cmd")
+    p.add_argument("--seeds", type=int, default=200); p.add_argument("--sizes", default="1:10")
+    p.add_argument("--check", default="tokens"); p.add_argument("--timeout", type=float, default=10.0)
+    p.add_argument("--save"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "pick", "record", "variant", "report", "catalog"])
     p.add_argument("name", nargs="?"); p.add_argument("--ledger", default=".testwright/hunt.json")
     p.add_argument("--kind"); p.add_argument("-n", type=int, default=3); p.add_argument("--seed", type=int)
@@ -1063,6 +1072,9 @@ def main(argv=None):
         if a.cmd == "polluter":
             import polluter
             return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)
+        if a.cmd == "stress":
+            import stress
+            return stress.run(a.gen, a.a_cmd, a.b_cmd, a.seeds, a.sizes, a.check, a.timeout, a.save, a.json)
         if a.cmd == "hunt":
             import hunt
             if a.action == "catalog":
