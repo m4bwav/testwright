@@ -26,7 +26,8 @@ Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Ra
 A scripted or random-walk bot drives input or a game command API for N minutes and fails on any exception in the log, no progress within a time limit (softlock), or frame rate under a floor. Record the seed. Hand the log to logwright (`lgw.py query <log> --grind`) and its proposals to grindwright. Start with scripted bots; ML-Agents is heavy.
 
 ## Benchmarks that mean something
-- Interleave A and B runs (old, new, old, new) at a fixed resolution on the dedicated GPU; never "old this morning, new tonight", and not while other jobs run.
+- Interleave A and B runs (old, new, old, new) at a fixed resolution on the dedicated GPU; never "old this morning, new tonight", and not while other jobs run. Run A against A first: a gap smaller than the spread between runs of the same build is no difference (one developer's laptop spread about 2 ms).
+- Heat changes the numbers. Log the GPU temperature (and clock, where the tool gives it) with every run, and wait for it to drop back to its starting value before the next one: one laptop GPU at about 75 C throttled and doubled frame times. A run taken hot is rerun, not averaged in.
 - Report the worst frames (p99, max) beside the mean; players feel the hitch.
 - First-use costs (shader compiles, asset builds) hide behind caches: start each run with a fresh browser profile or cleared shader cache, or a stutter shows in 2 runs of 24 instead of all of them.
 - Measure arriving and staying apart: the frames right after a scene change include building it.
