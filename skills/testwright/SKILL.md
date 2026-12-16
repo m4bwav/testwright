@@ -44,6 +44,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 2. Mutation testing on changed code proves the tests catch breakage: [quality](../../references/quality.md) has Stryker.NET, StrykerJS and mutmut. Unity and Luau have no tool: make three to five hand mutants (flip a comparison, drop a call, off by one) in a worktree and confirm a test fails for each.
 3. `TW crap <src> --coverage coverage.json` ranks Python functions by CRAP (complexity times missing coverage; over 30 is complex and under-tested, test or split those first); `TW dupes <src>` lists near-duplicate functions worth one shared helper.
 4. Before claiming a new test works, break the code it covers once and watch it fail.
+5. A suite can also be too big. `TW weight <repo>` counts the lines git tracks in tests, test support (fixtures, helpers, mocks, snapshots) and implementation, and flags when tests plus support pass half; `TW weight <repo> --base origin/main` adds the net test lines the change brings and flags past `--cap` (400). Both flags are advisory (exit 0) and mean "look", not "delete": read the heaviest files it lists. Pruning by a target with coverage held: [quality](../../references/quality.md).
 
 ## 5. Legacy code without tests
 
