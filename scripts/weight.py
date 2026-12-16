@@ -119,14 +119,17 @@ def measure(root, top=5):
 
 def budget(root, base):
     """Net test and support lines since the merge base with `base`; None when git cannot diff."""
+    if base.startswith("-"):  # git would read it as an option, not a ref
+        return None
     mb = _git(root, "merge-base", base, "HEAD")
     ref = mb.strip() if mb and mb.strip() else base
-    diff = _git(root, "diff", "--numstat", "--no-renames", "--relative", ref, "--")
+    # -z: one NUL-ended record per file, so names git would otherwise quote stay whole
+    diff = _git(root, "diff", "--numstat", "-z", "--no-renames", "--relative", ref, "--")
     if diff is None:
         return None
     rows = []
-    for line in diff.splitlines():
-        cols = line.split("\t", 2)
+    for record in diff.split("\0"):
+        cols = record.split("\t", 2)
         if len(cols) == 3 and cols[0].isdigit() and cols[1].isdigit():
             rows.append((int(cols[0]), int(cols[1]), cols[2]))
     for rel in (_git(root, "ls-files", "-z", "--others", "--exclude-standard") or "").split("\0"):

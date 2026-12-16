@@ -177,3 +177,16 @@ class Budget(unittest.TestCase):
             code, out = run("weight", d, "--base", "no-such-ref")  # a base git cannot resolve is a usage error
             self.assertEqual(code, 2)
             self.assertIn("no-such-ref", out)
+
+    def test_base_that_looks_like_an_option_is_refused_and_quoted_names_are_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo(d)
+            victim = Path(d, "README.md")
+            before = victim.read_bytes()
+            code, out = run("weight", d, "--base=--output=README.md")  # must never reach git as an option
+            self.assertEqual(code, 2)
+            self.assertEqual(victim.read_bytes(), before)
+            write(d, "tests/test_caf\u00e9 \"q\".py", 25)  # a name git quotes in plain numstat output
+            git(d, "add", ".")
+            code, out = run("weight", d, "--base", "main", "--json")
+            self.assertEqual(json.loads(out)["change"]["tests_net"], 25)
