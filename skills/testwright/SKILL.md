@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.2.1
+  version: 0.2.2
 ---
 
 # testwright
@@ -44,6 +44,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 2. Mutation testing on changed code proves the tests catch breakage: [quality](../../references/quality.md) has Stryker.NET, StrykerJS and mutmut. Unity and Luau have no tool: make three to five hand mutants (flip a comparison, drop a call, off by one) in a worktree and confirm a test fails for each.
 3. `TW crap <src> --coverage coverage.json` ranks Python functions by CRAP (complexity times missing coverage; over 30 is complex and under-tested, test or split those first); `TW dupes <src>` lists near-duplicate functions worth one shared helper.
 4. Before claiming a new test works, break the code it covers once and watch it fail.
+5. A suite can also be too big. `TW weight <repo>` counts the lines git tracks in tests, test support (fixtures, helpers, mocks, snapshots) and implementation, and flags when tests plus support pass half; `TW weight <repo> --base origin/main` adds the net test lines the change brings and flags past `--cap` (400). Both flags are advisory (exit 0) and mean "look", not "delete": read the heaviest files it lists. Pruning by a target with coverage held: [quality](../../references/quality.md).
 
 ## 5. Legacy code without tests
 
