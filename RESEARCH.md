@@ -29,3 +29,10 @@ From unclebob's mutator via kitaekatt's clean-code-kit (harvest 2026-11-28): aft
 
 ## R-001 2026-11-21 first pass
 Runners and report formats per stack (TRX, NUnit XML, JUnit XML, Jest/Vitest JSON), diff-cover, Stryker.NET, StrykerJS, mutmut, Unity Test Framework batchmode, Roblox jest-lua and TestEZ, characterization testing (Verify, syrupy). Claims that could not be fetch-checked are written as "check with --help" in the references.
+
+### R-20261217-1 · 2026-12-17 · Do Coding Agents Catch Their Own Bugs? (They Don't.) Foresight-SWE
+- Summary: 212 tasks with unstated problems (vulnerabilities, regressions); agents rarely anticipate them. Also: programmers are poor and overconfident judges of LLM-written assertions (86-person experiment). Rule support: a separate test pass and a fresh reviewer, never the writing agent's own say-so. Assertions study: https://arxiv.org/abs/2607.08885.
+- Track: subject
+- Sources: https://arxiv.org/abs/2611.01181
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-keepers.json)
