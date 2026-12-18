@@ -36,3 +36,10 @@ Runners and report formats per stack (TRX, NUnit XML, JUnit XML, Jest/Vitest JSO
 - Sources: https://arxiv.org/abs/2611.01181
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-keepers.json)
+
+### R-20261218-1 · 2026-12-18 · Validation Evidence in LLM Repair Agents: How Much of What Passes Actually Tests the Bug?
+- Summary: Replaying each agent validation command on the buggy, candidate and gold-fix trees showed 46% of passing checks carry no bug-discriminating information, and 23.8% of rollouts closed with only such evidence. Feeding back the buggy-state replay result cut evidence-inadequate closure by 7.8 points at no cost to repair success. For testwright: require a fail-before/pass-after check (run the new test against the unfixed code) before a fix counts as verified.
+- Track: subject
+- Sources: https://arxiv.org/abs/2607.28871
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
