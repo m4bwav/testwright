@@ -43,3 +43,10 @@ Runners and report formats per stack (TRX, NUnit XML, JUnit XML, Jest/Vitest JSO
 - Sources: https://arxiv.org/abs/2607.28871
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
+
+### R-20261219-1 · 2026-12-19 · All Green, Still Broken: Real-Flow Verification Lessons from an LLM-Integrated, Multi-Market Web App
+- Summary: A 1,553-test suite stayed green while defects kept shipping; classifying all 252 bug-fix commits by the seam they escaped through (LLM output, locale, browser over live data) showed the gaps. For testwright: classify escaped bugs by seam and add real-flow checks at those boundaries, not more unit tests.
+- Track: subject
+- Sources: https://arxiv.org/abs/2606.22475
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
