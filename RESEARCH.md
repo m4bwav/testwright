@@ -7,6 +7,7 @@ Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-2
 - .NET has two test platforms with different report flags. Which one runs is set by global.json, and a wrong flag means no tests run, not a missing report.
 - Vitest 5 writes its json and junit reports to `.vitest/` unless told otherwise.
 - Jest Roblox is public and runs through Open Cloud; TestEZ is archived.
+- Files that needed fixes before need them again, and a failing test is best compared with the passing ones around it. Both hold on real repositories, with numbers.
 - Coverage shows that lines ran. Mutation testing and assertion checks show whether a test can fail.
 
 ## Open questions
@@ -34,6 +35,20 @@ Practice:
 Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
+
+### R-20261222-7 · 2026-12-22 · Narrowing a failure down: Zeller, Why Programs Fail
+- Summary: The book's methods for the time after a test has failed, each measured here on real bugs before it was built. (1) Cutting a failing input by halves, quarters and so on until no single piece can go (chapter 5). It works well once "the same failure" is compared by kind and place, which the book asks for in one page of chapter 13. (2) The same search over the hunks of a change (chapter 13). It finds one to five hunks in most cases, though `git bisect` beats it when there are commits to walk through. (3) Comparing which code failing and passing runs execute (chapter 11). The study it cites had 18 of 20 defects in the most suspect fifth of the code, on small programs; on 252 real bugs of nine Python packages the changed function was among the first three in 52%. (4) Files with past fixes and many changes have more later fixes (chapter 16). Held up in 11 of 12 repositories. Not built: the debugging logbook and the rules for fixing (one fix at a time, take back a fix that did not help, look for the same mistake elsewhere), because only runs with agents that debug could show a gain.
+- Track: subject
+- Sources: Andreas Zeller, Why Programs Fail: A Guide to Systematic Debugging, 2nd edition, Morgan Kaufmann 2009; measurements in [ai-docs/log/2026-12-22-narrow-a-failure-down.md](ai-docs/log/2026-12-22-narrow-a-failure-down.md)
+- Magnitude: major
+- Applied: `tw.py suspect`, `tw.py shrink`, `tw.py plan`, SKILL.md sections 1 and 2, references/bughunt.md, references/python.md
+
+### R-20261222-8 · 2026-12-22 · Shrink Ray, a test-case reducer for many formats
+- Summary: MIT, by the author of Hypothesis. Takes a file and a script that says "still interesting", has passes for programming languages (tree-sitter, clang_delta) and runs tests in parallel; since 2026 a small local language model proposes rewrites as well. Needs Python 3.12 and 14 packages. On Windows it does not start (it asks for `signal.SIGQUIT` and `os.setsid`; version 26.4.14.0 tried, the source of 26.9.13.0 still has the first), so its results were not compared with `tw.py shrink`. The better choice for source code and C on Linux or macOS, and the bug hunt page says so.
+- Track: subject
+- Sources: https://github.com/DRMacIver/shrinkray
+- Magnitude: minor
+- Applied: references/bughunt.md
 
 ### R-20261222-1 · 2026-12-22 · Generated action sequences against a running UI, and tests that pin old code
 - Summary: Read as text, nothing installed or run here. (1) Bombadil (MIT) property-tests a web or terminal UI in a loop without a model: read state, check the rules, take a weighted random action, wait for the next state. With no rules it already reports HTTP 4xx and 5xx, uncaught exceptions and console errors; rules can speak about time ("after Save, a spinner appears eventually"). The web app line in [bughunt](references/bughunt.md) names scripted routes and double submits, not generated sequences. (2) Tear (MIT) drives a real app through many action orders, controls the order of async tasks, shrinks a failure to its shortest sequence and prints a replay token: a candidate for races and lost updates. (3) Tests that pin an implementation make an agent keep old code alive through a rewrite; one team deletes the feature and its tests in a first commit, plans again, then builds. For testwright: take (3) only when the behaviour to keep is written down or pinned from outside first (see [legacy](references/legacy.md)), or the deletion loses the only record of it. For (1) and (2), plant a double-submit bug in a small app and compare time to first failure with a Playwright script before naming either tool in bughunt.
