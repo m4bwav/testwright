@@ -52,7 +52,7 @@ Pin behaviour before changing it: characterization tests record what the code do
 
 ## 6. Games
 
-Play-mode tests, simulated input, seed replays, save/load round trips with old save fixtures, bot playthroughs that fail on errors or softlocks, `TW model` to walk every state of a declared flow table for deadlocks and broken rules: [games](../../references/games.md). Failing bot logs go to logwright (`lgw.py query`); proposed work goes to grindwright, never written into its ledger from here.
+Play-mode tests, simulated input, seed replays, save/load round trips with old save fixtures, bot playthroughs that fail on errors or softlocks, `TW model` to walk every state of a declared flow table for deadlocks and broken rules (`--mutants`: can the rules fail at all): [games](../../references/games.md). Failing bot logs go to logwright (`lgw.py query`); proposed work goes to grindwright, never written into its ledger from here.
 
 ## 7. Bug hunt
 

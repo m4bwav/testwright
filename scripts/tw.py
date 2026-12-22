@@ -13,9 +13,10 @@ Commands:
                                 compare a run's metrics JSON to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
                                 prove a test fails on the old code and passes on the fix, no git stash
-  model TABLE [--mermaid OUT] [--max-states N] [--json]
+  model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
-                                fire, the shortest path to each broken rule, a Mermaid state chart
+                                fire, the shortest path to each broken rule, a Mermaid state chart;
+                                --mutants drops each guard part and effect and names rules none breaks
   crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]
                                 Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
   pairwise MODEL.json|- [--seed N] [--json]
@@ -64,6 +65,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import model_mutants
 
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "Library", "Temp", ".venv", "venv",
              "__pycache__", "dist", "build", "Packages", "Logs", "UserSettings"}
@@ -798,14 +801,15 @@ def model_expr(src, names):
     return run
 
 
-def model_check(table, max_states=200000):
+def model_check(table, max_states=200000, graph=None):
     """Breadth-first walk of every reachable state of a guard/effect table.
 
     Table keys: vars {name: [allowed values]}, init [one or more full assignments], actions
     [{name, when, set {var: expression or literal}}], rules [{name, holds}], optional final (a
     condition marking states that may have no way out) and view {states: [{when, name}], labels
     {action: label}}; the first matching view row names the chart state. A step is one distinct
-    (from, action, to). Breadth-first order makes the first bad state found the nearest one."""
+    (from, action, to). Breadth-first order makes the first bad state found the nearest one.
+    A list passed as graph receives the reached states and steps, to compare two tables."""
     for k in ("vars", "init", "actions"):
         if not table.get(k):
             raise ValueError(f"table needs a non-empty '{k}'")
@@ -856,10 +860,13 @@ def model_check(table, max_states=200000):
                 out.add((nm, kt)); steps.append((k, nm, kt))
             if kt not in seen:
                 if len(seen) >= max_states:
-                    raise ValueError(f"more than {max_states} states; raise --max-states or shrink the table")
+                    raise model_mutants.TooManyStates(f"more than {max_states} states; raise --max-states or shrink the table")
                 seen[kt] = t; parent[kt] = (k, nm); queue.append(kt)
         if not enabled and not final(s):
             dead.append(k)
+
+    if graph is not None:
+        graph += [set(seen), set(steps)]
 
     def path_to(k):
         hops = []
@@ -922,9 +929,12 @@ def model_mermaid(rep):
     return "\n".join(out) + "\n"
 
 
-def model(path, mermaid, max_states, as_json):
+def model(path, mermaid, max_states, as_json, mutants=False):
     try:
-        rep = model_check(json.loads(Path(path).read_text(encoding="utf-8")), max_states)
+        table = json.loads(Path(path).read_text(encoding="utf-8"))
+        rep = model_check(table, max_states)
+        if mutants and not rep["breaks"]:
+            rep["mutants"] = model_mutants.run(table, model_check, max_states)
     except (KeyError, AttributeError, TypeError) as e:
         raise ValueError(f"table is malformed: {e!r}")
     if mermaid:
@@ -945,6 +955,10 @@ def model(path, mermaid, max_states, as_json):
         print("never fired: " + ", ".join(rep["never_fired"]))
     for n, vals in rep["unreached_values"].items():
         print(f"never reached: {n} = " + ", ".join(json.dumps(v) for v in vals))
+    if "mutants" in rep:
+        print("\n".join(model_mutants.lines(rep["mutants"])))
+    elif mutants:
+        print("mutants: not run, repair the broken rule first")
     return 1 if rep["breaks"] else 0
 
 
@@ -1038,6 +1052,7 @@ def main(argv=None):
     p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
     p.add_argument("--after"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
+    p.add_argument("--mutants", action="store_true")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
     p = sub.add_parser("crap"); p.add_argument("paths", nargs="*"); p.add_argument("--coverage")
     p.add_argument("--threshold", type=float, default=30.0); p.add_argument("--top", type=int, default=20)
@@ -1093,7 +1108,7 @@ def main(argv=None):
         if a.cmd == "serve":
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
-            return model(a.table, a.mermaid, a.max_states, a.json)
+            return model(a.table, a.mermaid, a.max_states, a.json, a.mutants)
         if a.cmd == "polluter":
             import polluter
             return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)

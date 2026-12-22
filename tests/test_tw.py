@@ -313,6 +313,33 @@ class Model(unittest.TestCase):
         t["final"] = "door == 'open'"
         self.assertEqual(tw.model_check(t)["deadlocks"], 0)
 
+    def test_mutants_name_the_rule_that_cannot_fail(self):
+        serve = self.bug["actions"][1]
+        serve.update(when="batch == 'pot' and age < 4", set={"served": "'fresh'"})  # never records an old cup
+        code, out = run("model", self.write(self.bug), "--mutants")
+        self.assertEqual(code, 0)
+        self.assertIn("mutants: 16 made, 1 caught, 13 survived, 2 change nothing, 0 undecided", out)
+        self.assertIn("NEVER BROKEN never serve old pearls", out)
+        self.assertIn("SURVIVED a cup is served: without the guard age < 4", out)
+        serve["set"] = {"served": "'fresh' if age < 4 else 'old'"}
+        code, out = run("model", self.write(self.bug), "--mutants", "--json")
+        rep = json.loads(out)["mutants"]
+        self.assertEqual((code, rep["never_broken"], rep["caught_by"]["never serve old pearls"]), (0, [], 1))
+
+    def test_mutants_edges(self):
+        code, out = run("model", str(FX / "model_bug.json"), "--mutants")
+        self.assertEqual(code, 1)
+        self.assertIn("mutants: not run, repair the broken rule first", out)
+        count = {"vars": {"n": [0, 1, 2]}, "init": {"n": 0},
+                 "actions": [{"name": "add", "when": "n < 2", "set": {"n": "n + 1"}}, {"name": "rest"}]}
+        code, out = run("model", self.write(count), "--mutants", "--json")   # no rules; one mutant counts for ever
+        rep = json.loads(out)["mutants"]
+        self.assertEqual((code, rep["made"], rep["caught"], rep["never_broken"]), (0, 2, 1, []))
+        self.assertEqual(rep["caught_by"], {"values stay in vars": 1})
+        count["vars"]["idle"] = [0, 1]; count["init"]["idle"] = 0   # room for 6 states, only 3 allowed
+        code, out = run("model", self.write(count), "--mutants", "--max-states", "3")
+        self.assertIn("1 undecided", out)
+
     def test_expressions_are_not_code(self):
         for bad in ("__import__('os').system('x')", "door.upper()", "nosuch == 1", "door =="):
             self.bug["rules"] = [{"name": "r", "holds": bad}]
