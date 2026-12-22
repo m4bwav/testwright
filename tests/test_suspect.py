@@ -138,10 +138,11 @@ class Suspect(unittest.TestCase):
         self.file("test_shop.py", "import subprocess, sys\n\n\ndef run(*a):\n    return subprocess.run([sys.executable, 'shop.py', *a], capture_output=True, text=True).stdout\n\n\n"
                   "def test_site():\n    assert subprocess.run([sys.executable, '-c', 'print(here_first)'], capture_output=True).stdout.split() == [b'1']\n\n\n"
                   "def test_quiet():\n    assert not subprocess.run([sys.executable, '-c', 'import logging; logging.getLogger().addHandler(logging.StreamHandler())'], capture_output=True).stderr\n\n\n"
+                  "def test_kills_it():\n    p = subprocess.Popen([sys.executable, '-c', 'print(1, flush=True); input()'], stdin=-1, stdout=-1)\n    p.stdout.readline()\n    p.kill()\n    p.communicate()\n\n\n"
                   "def test_plain():\n    assert run('a:4') == '4\\n'\n\n\ndef test_half():\n    assert run('a:4', 'HALF') == '2\\n'\n")
         with mock.patch.dict(os.environ, {"PYTHONPATH": str(self.dir / "own")}):
             got = self.rows()
-        self.assertEqual((got["failing"], got["passing"]), (1, 3))
+        self.assertEqual((got["failing"], got["passing"], got.get("note")), (1, 4, None))
         got = got["functions"][0]
         self.assertEqual((got["function"], got["lines"], got["score"]), ("discount", [10], 1.0))
 
@@ -163,6 +164,9 @@ class Suspect(unittest.TestCase):
         self.file("test_shop.py", TESTS)
         got = self.rows(cmd=PYTEST + "-n 2 test_shop.py")
         self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"]), (1, 2, [10]))
+        self.file("test_shop.py", TESTS.replace('assert shop.Cart().total("a:4", "HALF") == 2', "__import__('os')._exit(shop.discount(2, 'HALF'))"))
+        got = self.rows(cmd=PYTEST + "-n 2 test_shop.py")       # a worker dies, pytest goes on and says so
+        self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"], got.get("note")), (1, 2, [10], None))
 
     def limit(self):
         """Seconds that surely let pytest start and the quick tests run, also on a busy machine"""
@@ -225,8 +229,28 @@ class Suspect(unittest.TestCase):
         self.file("test_shop.py", TESTS.replace('assert shop.Cart().total("a:4", "HALF") == 2', "__import__('os')._exit(shop.discount(2, 'HALF'))"))
         got = self.rows()
         self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"]), (1, 2, [10]))
+        self.assertEqual([x["function"] for x in got["functions"]], ["discount"])       # not what the tests before it ran
         self.assertEqual(self.suspect()[1].splitlines()[0], got["note"])
         self.assertEqual(got["note"], "pytest itself ended, exit code 4 in test_shop.py::test_half (last new line shop.py:10), which counts as failing")
+        limit = self.limit()        # it is to blame at once, also when another test took longer
+        self.file("test_slow.py", "import time\n\n\ndef test_slow():\n    time.sleep(%g)\n" % (limit / 2))
+        self.assertEqual(self.rows("--timeout", str(limit), cmd=PYTEST + "test_slow.py test_shop.py")["never_ended"], ["test_shop.py::test_half"])
+
+    def test_what_never_ends_is_no_test(self):
+        limit = str(self.limit())
+        self.file("test_shop.py", "while True:\n    pass\n")
+        code, out, err = self.suspect("--timeout", limit)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(" s (--timeout) before the first test began\nthe command ran no pytest test", err)
+        self.file("test_shop.py", TESTS + "\n\ndef test_thread():\n    import threading, time\n    threading.Thread(target=time.sleep, args=(90,)).start()\n")
+        got = self.rows("--timeout", limit)
+        self.assertEqual((got["failing"], got["passing"], got["never_ended"], got["functions"][0]["lines"]), (1, 3, [], [10]))
+        self.assertIn(" s (--timeout) although all tests had ended: something they started kept on", got["note"])
+
+    def test_a_run_that_stops_by_itself_blames_nobody(self):
+        self.file("test_shop.py", TESTS + "\n\ndef test_stop():\n    import pytest\n    shop.parse('a:1')\n    pytest.exit('enough')\n")
+        got = self.rows()
+        self.assertEqual((got["failing"], got["passing"], got.get("note")), (1, 2, None))
 
     def test_what_is_no_time(self):
         self.file("test_shop.py", TESTS)
@@ -262,6 +286,11 @@ class Suspect(unittest.TestCase):
                   "sys.exit(subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'test_shop.py'], env=env).returncode)\n")
         self.assertIn("pytest ran without the recorder: tox", self.suspect(cmd='"%s" wrap.py' % sys.executable)[2])
         self.assertIn("ran no pytest test", self.suspect(cmd="echo test result: ok. 5 passed, 0 failed, 0 filtered out, finished in 0.00 seconds")[2])
+
+    def test_a_process_that_was_ended_while_it_wrote(self):
+        (self.dir / "lines-1.json").write_text('["file", "a.py"]\n["began", "t", 5]\n["ended", "t", "pas', encoding="utf-8")
+        (self.dir / "lines-1.json.now").write_bytes(suspect.PAIR.pack(0, 3) + bytes(8))
+        self.assertEqual(suspect.read(self.dir), ({"t": {"outcome": "", "lines": [["a.py", 3]], "at": ["a.py:3"]}}, {"t": 5}, 0))
 
     def test_lines_are_shown_as_spans(self):
         self.assertEqual([suspect.spans(x) for x in ([4], [4, 5, 6, 9], [1, 3, 5, 7])], ["4", "4-6, 9", "1, 3, 5, ..."])

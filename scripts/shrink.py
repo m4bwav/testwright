@@ -58,19 +58,19 @@ def signature(code, out, by="line"):
     return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", said), said
 
 
-def leash(p):
-    """A function that ends all that p started, also what has lost its parent. On Windows a job does it, and the system
-    closes that when this program is killed, so nothing outlives it then either."""
+def leash():
+    """(hold, end): after hold(p), end() ends all that p started, also what has lost its parent. On Windows a job does it,
+    and the system closes that when this program is killed, so nothing outlives it then either."""
     if os.name != "nt":
-        return lambda: os.killpg(p.pid, signal.SIGKILL)
+        held = []
+        return held.append, lambda: os.killpg(held[0].pid, signal.SIGKILL)
     import ctypes
     k, ptr = ctypes.WinDLL("kernel32"), ctypes.c_void_p
     k.CreateJobObjectW.restype = ptr
     job, limits = ptr(k.CreateJobObjectW(None, None)), (ctypes.c_uint32 * (36 if ctypes.sizeof(ptr) == 8 else 28))()
     limits[4] = 0x2000                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     k.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits))
-    k.AssignProcessToJobObject(job, ptr(int(p._handle)))
-    return lambda: k.CloseHandle(job)
+    return lambda p: k.AssignProcessToJobObject(job, ptr(int(p._handle))), lambda: k.CloseHandle(job)
 
 
 def run(cmd, cwd, timeout, env=None, stays=False):
@@ -83,10 +83,12 @@ def run(cmd, cwd, timeout, env=None, stays=False):
     def asked_to_end(*_):
         sys.exit(143)
     term = os.name != "nt" and threading.current_thread() is threading.main_thread()
+    hold, end = leash()                     # before the start: a child that cmd.exe has by then would not be in the job
     with tempfile.TemporaryFile() as out:   # not a pipe: what cmd leaves behind would hold it open
         p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                              env=env or dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), start_new_session=os.name != "nt")
-        end, code, old = leash(p), "timeout", term and signal.signal(signal.SIGTERM, asked_to_end)
+        hold(p)
+        code, old = "timeout", term and signal.signal(signal.SIGTERM, asked_to_end)
         try:
             code = p.wait(min(timeout, 4e6))        # Windows cannot count further
         except subprocess.TimeoutExpired:

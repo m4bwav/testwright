@@ -189,6 +189,23 @@ class Input(Folder):
         self.assertEqual((code, small), (0, b"b"), said)
         self.assertLess(time.monotonic() - t, 45)
 
+    def test_what_ends_the_processes_is_there_before_they_start(self):
+        # Made after the start, it misses the child that cmd.exe has by then, and that one lives on
+        beat, leash = self.dir / "beat.txt", shrink.leash
+
+        def slow():
+            time.sleep(.5)
+            return leash()
+        self.file("beat.py", "import time\nfor _ in range(600):\n    open(%r, 'a').write('x')\n    time.sleep(.05)\n" % str(beat))
+        self.file("start.py", "import os, subprocess, sys, time\nsubprocess.Popen([sys.executable, %r])\nwhile not os.path.exists(%r): time.sleep(.01)\n"
+                  % (str(self.dir / "beat.py"), str(beat)))
+        with mock.patch.object(shrink, "leash", slow):
+            self.assertEqual(shrink.run('%s "%s"' % (PY, self.dir / "start.py"), self.dir, 60), ("", 0))
+        time.sleep(.5)
+        size = beat.stat().st_size
+        time.sleep(.5)
+        self.assertEqual(beat.stat().st_size, size)
+
     def test_encodings_and_names(self):
         app = "import sys\nif b'\\xe9' in open(sys.argv[1], 'rb').read(): sys.exit('error: bad byte')\n"
         for name in ("latin 1.txt", "a&b.txt", "a^b.txt", "it's.txt", "50%PATH%.txt"):      # cmd.exe cuts an unquoted name at the &
