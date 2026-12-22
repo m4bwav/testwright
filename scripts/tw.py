@@ -900,17 +900,17 @@ def model_check(table, max_states=200000, graph=None):
                        "path": [{"step": 0, "action": None, "state": name_of(seen[start]), "vars": seen[start]}] +
                                [{"step": i, "action": labels.get(a, a), "state": name_of(seen[k]),
                                  "vars": seen[k]} for i, (_, a, k) in enumerate(hops, 1)]})
-    arrows, hidden = [], 0
+    arrows, hidden = {}, 0  # a dict keeps the order and stays quick on a table with no view
     for a, nm, b in steps:
         va, vb = name_of(seen[a]), name_of(seen[b])
         if va == vb and (a, nm, b) not in on_path:  # a self-loop is drawn only when a path runs through it
             hidden += 1
-        elif [va, labels.get(nm, nm), vb] not in arrows:
-            arrows.append([va, labels.get(nm, nm), vb])
+        else:
+            arrows[va, labels.get(nm, nm), vb] = None
     chart_states = list(dict.fromkeys(name_of(seen[k]) for k in queue))
     reached = {n: {json.dumps(k[i]) for k in queue} for i, n in enumerate(names)}
     unreached = {n: [d for d in table["vars"][n] if json.dumps(d) not in reached[n]] for n in names}
-    return {"states": len(seen), "steps": len(steps), "chart_states": chart_states, "arrows": arrows,
+    return {"states": len(seen), "steps": len(steps), "chart_states": chart_states, "arrows": [list(a) for a in arrows],
             "hidden_steps": hidden, "deadlocks": len(dead), "breaks": breaks, "holds": holds,
             "never_fired": [nm for nm in dict.fromkeys(a[0] for a in acts) if nm not in fired],
             "unreached_values": {n: v for n, v in unreached.items() if v},
