@@ -56,6 +56,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
 
+### R-010 · 2026-12-22 · Tests that skip the constructor
+- Summary: Read, not run. nanolize (NVIDIA, Apache-2.0) rewrites a repository and keeps only the behaviour its tests pin, so its test designer and reviewer prompts refuse a test whose object was made with the constructor skipped: it pins the implementation. The pattern is common in public Python suites, nanolize's own included. Only the rule was taken; the code is new.
+- Track: practice
+- Sources: https://github.com/NVlabs/nanolize (docs/prompts.md: Test designer, Test reviewer)
+- Magnitude: minor
+- Applied: `tw.py lint` (scripts/noinit.py), SKILL.md section 4
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling
