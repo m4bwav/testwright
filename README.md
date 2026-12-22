@@ -35,6 +35,7 @@ python scripts/tw.py detect path/to/repo
 python scripts/tw.py plan path/to/repo
 python scripts/tw.py run path/to/repo --reruns 2
 python scripts/tw.py parse TestResults/*.trx
+python scripts/tw.py parse after.xml --before before.xml
 python scripts/tw.py slow results.xml --top 10
 python scripts/tw.py changed coverage.xml --base origin/main --dir path/to/repo
 python scripts/tw.py lint tests/

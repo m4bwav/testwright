@@ -49,6 +49,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py model --mutants`, games.md (Flow tables), bughunt.md (Oracles)
 
+### R-20261222-4 · 2026-12-22 · A baseline gate that a deleted case passes
+- Summary: The eval gate in this agent harness template (MIT) keeps each task's result in a committed baseline and fails CI when a task that passed now fails, a score drops or a pass rate falls. Run on inputs its tests do not cover, its comparison reported nothing when a passing and a failing task were deleted, when the remaining tasks were all skipped, or when the whole suite was missing: it walks the new results only. `tw.py parse` had the same blind spot, with no earlier run to look at: deleting or skipping the one red test exited 0. Checked on 14 edits to a small suite under Node's test runner, right answers written first: `parse` alone was right on 9, `parse --before` on 13. The miss: a red Node test marked `todo` is reported as still failing, although Node itself then exits 0.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template (commit 02d40b3: src/harness/evals/runner.py, docs/evals.md)
+- Magnitude: minor
+- Applied: `tw.py parse --before`, SKILL.md section 2
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling

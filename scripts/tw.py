@@ -3,7 +3,9 @@
 
 Commands:
   detect [DIR]                  stacks and runners found in DIR
-  parse FILE... [--json]        TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary
+  parse FILE... [--before F...] [--json]
+                                TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary; --before compares with
+                                an earlier report: new failures, tests gone, tests no longer run
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
@@ -54,6 +56,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 # harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
+# harvestwright: enterprise-agent-harness-template https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template tier A 2026-12-22 (parse --before, in suitediff.py)
 import argparse
 import ast
 import json
@@ -1030,6 +1033,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("detect"); p.add_argument("dir", nargs="?", default=".")
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
+    p.add_argument("--before", nargs="+")
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--reruns", type=int, default=0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
@@ -1084,7 +1088,17 @@ def main(argv=None):
             print(json.dumps(detect(a.dir), indent=2)); return 0
         if a.cmd == "parse":
             fmt, tests = load_tests(a.files)
-            s = summarize(tests, fmt); print_summary(s, a.json); return 1 if s["failed"] else 0
+            s = summarize(tests, fmt)
+            if a.before is None:
+                print_summary(s, a.json); return 1 if s["failed"] else 0
+            import suitediff
+            if {Path(f).resolve() for f in a.before} & {Path(f).resolve() for f in a.files}:
+                raise ValueError("the same file is given as the earlier and the later report")
+            s["against"] = suitediff.compare(load_tests(a.before)[1], tests)
+            print_summary(s, a.json)
+            if not a.json:
+                print("\n".join(suitediff.lines(s["against"])))
+            return 0 if s["against"]["ok"] else 1
         if a.cmd == "run":
             return run_suite(a.dir, a.reruns, a.json)
         if a.cmd == "slow":
