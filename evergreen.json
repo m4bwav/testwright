@@ -3,31 +3,90 @@
   "name": "testwright",
   "kind": "plugin",
   "main": "skills/testwright/SKILL.md",
-  "files": {"research": "RESEARCH.md", "changelog": "CHANGELOG.md", "learnings": "LEARNINGS.md", "tests": "TESTS.md"},
+  "files": {
+    "research": "RESEARCH.md",
+    "changelog": "CHANGELOG.md",
+    "learnings": "LEARNINGS.md",
+    "tests": "TESTS.md"
+  },
   "protocol": "plugin",
   "source": null,
   "topic": "Software testing in any language and stack and of every kind (unit, integration, e2e, API, property-based, mutation, snapshot/visual, performance, data/pipeline, game, exploratory): runners and machine-readable report formats per stack, diff coverage, mutation tools, characterization tests; current stack notes cover .NET, Unity, TypeScript, Python, Roblox Luau",
   "tier": "moderate",
-  "interval_days": 30,
-  "last_checked": "2026-11-21",
-  "next_due": "2026-12-21",
+  "interval_days": 15.0,
+  "last_checked": "2026-12-21",
+  "next_due": "2027-01-06",
   "verify_at_use": false,
   "volatile_claims": [
-    "dotnet test TRX logger flags and Microsoft.Testing.Platform switch",
-    "Vitest and Jest JSON reporter flags",
-    "Unity Test Framework batchmode flags",
-    "Stryker.NET, StrykerJS and mutmut command names",
-    "Roblox Luau test runners (jest-lua, TestEZ, Lune)",
-    "diff-cover options"
+    {
+      "claim": "dotnet test report flags on VSTest and Microsoft.Testing.Platform",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Vitest and Jest JSON reporter flags",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Unity Test Framework command-line flags",
+      "checked": "2026-12-21",
+      "recheck_days": 90
+    },
+    {
+      "claim": "Stryker.NET, StrykerJS and mutmut command names",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Roblox Luau test runners (Jest Roblox, TestEZ, Lune)",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "diff-cover options",
+      "checked": "2026-12-21",
+      "recheck_days": 90
+    }
   ],
   "contradiction": null,
   "events": [],
-  "streak": {"quiet": 0, "pinned_min": 0, "pinned_max": 0, "vau_quiet": 0},
-  "history": [{"date": "2026-11-21", "m": null, "interval_after": 30, "note": "created"}],
-  "counts": {"learnings": 2, "changes": 1, "research": 1, "tests": 1},
+  "streak": {
+    "quiet": 0,
+    "pinned_min": 0,
+    "pinned_max": 0,
+    "vau_quiet": 0
+  },
+  "history": [
+    {
+      "date": "2026-11-21",
+      "m": null,
+      "interval_after": 30,
+      "note": "created"
+    },
+    {
+      "date": "2026-12-21",
+      "m": 0.6,
+      "interval_after": 15.0,
+      "note": "tw.py ran no tests on Microsoft.Testing.Platform repos (fixed, run live); Vitest 5, Jest Roblox public, lint for lone is-not-None; cost: searches 1 · fetches 40 · tool calls 12"
+    }
+  ],
+  "counts": {
+    "learnings": 2,
+    "changes": 1,
+    "research": 2,
+    "tests": 1
+  },
   "consolidate_every": 25,
   "tests": {
-    "last_run": "2026-11-21", "harness": "general-purpose subagents", "env": "windows",
-    "cases": 5, "passed": 5, "failed": 0, "failing": [], "last_failure": null, "research_after_days": null
+    "last_run": "2026-11-21",
+    "harness": "general-purpose subagents",
+    "env": "windows",
+    "cases": 5,
+    "passed": 5,
+    "failed": 0,
+    "failing": [],
+    "last_failure": null,
+    "research_after_days": null
   }
 }

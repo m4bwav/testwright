@@ -81,6 +81,23 @@ def walk(root, max_files=20000):
 
 
 # ---------- detect ----------
+def dotnet_cmd(root, files):
+    """The `dotnet test` line that writes a TRX file on this repo's test platform.
+
+    A global.json that picks Microsoft.Testing.Platform (nearest one, here or above, as the SDK looks it up)
+    makes `--logger` an unknown option: exit 5, zero tests run. xUnit v3 has its own TRX flag there; MSTest and
+    NUnit use Microsoft.Testing.Extensions.TrxReport."""
+    root = Path(root).resolve()
+    cfg = next((d / "global.json" for d in (root, *root.parents) if (d / "global.json").is_file()), None)
+    text = cfg.read_text(encoding="utf-8", errors="ignore") if cfg else ""
+    if not re.search(r'"runner"\s*:\s*"Microsoft\.Testing\.Platform"', text):
+        return "dotnet test --logger trx --results-directory TestResults"
+    refs = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in files
+                     if p.suffix in (".csproj", ".fsproj", ".vbproj", ".props"))
+    own = re.search(r'Include="xunit\.v3', refs, re.I) and "Microsoft.Testing.Extensions.TrxReport" not in refs
+    return f"dotnet test {'--report-xunit-trx' if own else '--report-trx'} --results-directory TestResults"
+
+
 def detect(root):
     root = Path(root)
     found = []
@@ -91,7 +108,7 @@ def detect(root):
     files = list(walk(root))
     if any(p.suffix in (".csproj", ".sln", ".slnx") for p in files) and not found:
         found.append({"stack": "dotnet", "runner": "dotnet test",
-                      "cmd": "dotnet test --logger trx --results-directory TestResults"})
+                      "cmd": dotnet_cmd(root, files)})
     pkg = root / "package.json"
     if pkg.is_file():
         try:
@@ -111,7 +128,7 @@ def detect(root):
         found.append({"stack": "python", "runner": "pytest",
                       "cmd": "python -m pytest --junitxml=tw-results.xml"})
     if names & {"default.project.json", "wally.toml"} or any(p.suffix == ".luau" for p in files):
-        found.append({"stack": "luau", "runner": "jest-lua or TestEZ (run-in-roblox / Lune)",
+        found.append({"stack": "luau", "runner": "Jest Roblox (Studio or Open Cloud Luau execution; Lune for pure logic)",
                       "cmd": None})
     if not found:
         found.append({"stack": "unknown", "runner": None, "cmd": None,
@@ -361,6 +378,7 @@ NEVER_FAIL = [
     (re.compile(r"\bassert\s+(\w+)\s*==\s*\1\b"), "compares a value with itself"),
     (re.compile(r"\.(?:toBeDefined|not\.toBeNull)\(\)\s*;?\s*$"), "only checks the value exists"),
     (re.compile(r"Assert\.(?:IsNotNull|NotNull)\("), "only checks the value exists (weak alone)"),
+    (re.compile(r"^\s*assert\s+[^,]+\bis\s+not\s+None\s*(?:#.*)?$"), "only checks the value exists (weak alone)"),
     (re.compile(r"\.(?:toBeTruthy|toBeFalsy)\(\)"), "only checks truthiness; assert the exact value"),
 ]
 # Fixed waits and vague test names. Technique adapted from github/awesome-copilot
