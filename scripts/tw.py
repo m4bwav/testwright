@@ -16,7 +16,7 @@ Commands:
   model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
                                 fire, the shortest path to each broken rule, a Mermaid state chart;
-                                --mutants drops each guard part and effect and names rules none breaks
+                                --mutants drops each guard part and effect and names rules no drop breaks
   crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]
                                 Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
   pairwise MODEL.json|- [--seed N] [--json]
@@ -65,8 +65,6 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-
-import model_mutants
 
 SKIP_DIRS = {".git", "node_modules", "bin", "obj", "Library", "Temp", ".venv", "venv",
              "__pycache__", "dist", "build", "Packages", "Logs", "UserSettings"}
@@ -801,15 +799,14 @@ def model_expr(src, names):
     return run
 
 
-def model_check(table, max_states=200000, graph=None):
+def model_check(table, max_states=200000):
     """Breadth-first walk of every reachable state of a guard/effect table.
 
     Table keys: vars {name: [allowed values]}, init [one or more full assignments], actions
     [{name, when, set {var: expression or literal}}], rules [{name, holds}], optional final (a
     condition marking states that may have no way out) and view {states: [{when, name}], labels
     {action: label}}; the first matching view row names the chart state. A step is one distinct
-    (from, action, to). Breadth-first order makes the first bad state found the nearest one.
-    A list passed as graph receives the reached states and steps, to compare two tables."""
+    (from, action, to). Breadth-first order makes the first bad state found the nearest one."""
     for k in ("vars", "init", "actions"):
         if not table.get(k):
             raise ValueError(f"table needs a non-empty '{k}'")
@@ -860,13 +857,10 @@ def model_check(table, max_states=200000, graph=None):
                 out.add((nm, kt)); steps.append((k, nm, kt))
             if kt not in seen:
                 if len(seen) >= max_states:
-                    raise model_mutants.TooManyStates(f"more than {max_states} states; raise --max-states or shrink the table")
+                    raise ValueError(f"more than {max_states} states; raise --max-states or shrink the table")
                 seen[kt] = t; parent[kt] = (k, nm); queue.append(kt)
         if not enabled and not final(s):
             dead.append(k)
-
-    if graph is not None:
-        graph += [set(seen), set(steps)]
 
     def path_to(k):
         hops = []
@@ -934,7 +928,8 @@ def model(path, mermaid, max_states, as_json, mutants=False):
         table = json.loads(Path(path).read_text(encoding="utf-8"))
         rep = model_check(table, max_states)
         if mutants and not rep["breaks"]:
-            rep["mutants"] = model_mutants.run(table, model_check, max_states)
+            import model_mutants
+            rep["mutants"] = model_mutants.run(table, model_expr, max_states)
     except (KeyError, AttributeError, TypeError) as e:
         raise ValueError(f"table is malformed: {e!r}")
     if mermaid:

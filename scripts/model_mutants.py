@@ -1,16 +1,17 @@
 """Break a flow table on purpose: does any rule notice? (tw.py model --mutants)
 
 A rule that holds may be a rule that cannot fail. Each mutant drops one thing from the table: one `and` part
-of an action's guard, or one effect. A mutant is caught when a rule, a value outside `vars` or a deadlock
-breaks that held before. A rule no mutant breaks is a hint, not a verdict: it cannot fail, or it has two guards.
+of an action's guard, or one effect. Every rule is then checked on every state the mutant reaches, also when a
+state leaves `vars` or the walk is cut short. A rule no mutant breaks is a hint, not a verdict.
 """
 # harvestwright: x-addyosmani https://x.com/addyosmani tier - 2026-12-22 (break the design on purpose, see the checker complain)
 import ast
 import copy
+from collections import deque
 
-
-class TooManyStates(ValueError):
-    """The walk passed its state limit."""
+BEYOND = 1000  # states outside vars to look at: a dropped guard can let a counter run for ever
+OUTSIDE, DEADLOCK = "values stay in vars", "no deadlock"
+FAULTS = (ValueError, TypeError, OverflowError, MemoryError)  # the mutant computes something the table never could
 
 
 def variants(table):
@@ -31,45 +32,98 @@ def variants(table):
             yield f"{a['name']}: without setting {var}", t
 
 
-def run(table, check, max_states):
-    """check is tw.model_check. Returns the report; the table itself must hold first."""
-    base = []
-    if check(table, max_states, base)["breaks"]:
-        raise ValueError("the table already breaks a rule; repair it before --mutants")
-    inside = 1
-    for dom in table["vars"].values():
-        inside *= len(dom)
-    rules = [r["name"] for r in table.get("rules", [])]
-    rep = {"made": 0, "caught": 0, "no_effect": [], "survived": [], "undecided": [], "caught_by": {r: 0 for r in rules}}
+def small(v):
+    """Values worth walking on from outside vars; repeated multiplying would otherwise never end."""
+    return abs(v) <= 10 ** 6 if isinstance(v, (int, float)) else v is None or len(v) <= 100
+
+
+def walk(table, expr, limit):
+    """Reach every state inside vars (up to limit), then up to BEYOND states outside. Returns the states, the
+    steps, the broken checks (a rule's position, OUTSIDE or DEADLOCK) and whether everything inside was seen."""
+    names = list(table["vars"])
+    acts = [(expr(a.get("when", True), names), [(v, expr(x, names)) for v, x in a.get("set", {}).items()])
+            for a in table["actions"]]
+    rules = [expr(r["holds"], names) for r in table.get("rules", [])]
+    final = expr(table.get("final", False), names)
+    seen, steps, broken, done = set(), set(), set(), True
+    inside, outside, counts = deque(), deque(), {True: 0, False: 0}
+
+    def visit(s):
+        nonlocal done
+        k = tuple((type(s[n]).__name__, s[n]) for n in names)
+        if k in seen:
+            return k
+        ok = all(any(type(s[n]) is type(d) and s[n] == d for d in table["vars"][n]) for n in names)
+        if not ok:
+            broken.add(OUTSIDE)
+        for i, holds in enumerate(rules):
+            try:
+                if not holds(s):
+                    broken.add(i)
+            except FAULTS:
+                done = done and not ok
+        if counts[ok] < (limit if ok else BEYOND):
+            counts[ok] += 1
+            seen.add(k)
+            if ok or all(small(v) for v in s.values()):
+                (inside if ok else outside).append((k, s))
+        elif ok:
+            done = False
+        return k
+
+    for s in table["init"] if isinstance(table["init"], list) else [table["init"]]:
+        visit(dict(s))
+    while inside or outside:
+        ok = bool(inside)
+        k, s = (inside or outside).popleft()
+        enabled = False
+        try:
+            for i, (guard, effects) in enumerate(acts):
+                if guard(s):
+                    enabled = True
+                    steps.add((k, i, visit({**s, **{v: f(s) for v, f in effects}})))
+            if ok and not enabled and not final(s):
+                broken.add(DEADLOCK)
+        except FAULTS:
+            done = done and not ok
+    return seen, steps, broken, done
+
+
+def run(table, expr, max_states):
+    """expr is tw.model_expr; the table itself must hold (tw.model_check found no break)."""
+    seen, steps, _, _ = walk(table, expr, max_states)
+    names = [r["name"] for r in table.get("rules", [])]
+    taken = names + [OUTSIDE, DEADLOCK]  # two rules may share a name, or take one of ours
+    label = {i: n if taken.count(n) == 1 else f"{n} (rule {i + 1})" for i, n in enumerate(names)}
+    hits = dict.fromkeys(label, 0)
+    rep = {"made": 0, "caught": 0, "cut_short": 0, "no_effect": [], "survived": [], "undecided": []}
     for what, mutant in variants(table):
         rep["made"] += 1
-        graph = []
-        try:
-            broken = [b["rule"] for b in check(mutant, min(max_states, inside), graph)["breaks"]]
-        except TooManyStates:
-            if inside > max_states:
-                rep["undecided"].append(what)
-                continue
-            broken = ["values stay in vars"]  # more states than vars allow, so one of them is outside
-        except ValueError:  # the mutant computes something the table never could, such as text plus a number
-            rep["undecided"].append(what)
-            continue
+        m_seen, m_steps, broken, done = walk(mutant, expr, max_states)
+        rep["cut_short"] += not done
         if broken:
             rep["caught"] += 1
-            for r in broken:
-                rep["caught_by"][r] = rep["caught_by"].get(r, 0) + 1
-        elif graph == base:
-            rep["no_effect"].append(what)
+            for b in broken:
+                hits[b] = hits.get(b, 0) + 1
+        elif not done:
+            rep["undecided"].append(what)
         else:
-            rep["survived"].append(what)
-    rep["never_broken"] = [r for r in rules if not rep["caught_by"][r]]
+            rep["no_effect" if (m_seen, m_steps) == (seen, steps) else "survived"].append(what)
+    rep["caught_by"] = {label.get(b, b): n for b, n in hits.items()}
+    unbroken = [label[i] for i in label if not hits[i]]
+    settled = rep["made"] and not rep["cut_short"]
+    rep["never_broken"] = unbroken if settled else []
+    rep["not_settled"] = [] if settled else unbroken
     return rep
 
 
 def lines(rep):
     out = [f"mutants: {rep['made']} made, {rep['caught']} caught, {len(rep['survived'])} survived, "
            f"{len(rep['no_effect'])} change nothing, {len(rep['undecided'])} undecided"]
-    out += [f"  NEVER BROKEN {r}: it cannot fail, or two guards protect it; look" for r in rep["never_broken"]]
+    out += [f"  NEVER BROKEN {r}: no single drop breaks it, so look: can it fail at all?" for r in rep["never_broken"]]
+    why = (f"nothing broke it, but {rep['cut_short']} of {rep['made']} walks did not finish (state limit, or a value "
+           "that cannot be computed)" if rep["made"] else "the table has no guard or effect to drop")
+    out += [f"  NOT SETTLED {r}: {why}" for r in rep["not_settled"]]
     guards = [w for w in rep["survived"] if ": without the guard " in w]
     out += [f"  SURVIVED {w}" for w in guards]
     if len(guards) < len(rep["survived"]):
