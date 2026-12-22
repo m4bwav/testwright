@@ -200,9 +200,12 @@ def main(a):
                 all_["lines"] += one["lines"]
     rows, bad, good = rank(root, found)
     if not rows:
+        said = "\n".join(r.stdout.decode("utf-8", "replace").splitlines()).strip()
         why = ("the failing tests ran no function of a source file in %s: they fail before that, or --dir should name another folder" % root if bad else
-               "no test failed" if found else "the command ran no pytest test")
-        print("suspect: %s\n%s" % (why, "\n".join(r.stdout.decode("utf-8", "replace").splitlines()).strip()[-600:]), file=sys.stderr)
+               "no test failed" if found else
+               "pytest ran without the recorder: tox and other wrappers drop the environment, so let --cmd call pytest itself"
+               if re.search(r"\b\d+ (passed|failed)\b[^;\n]* in [\d.]+s", said) else "the command ran no pytest test")
+        print("suspect: %s\n%s" % (why, said[-600:]), file=sys.stderr)
         return 2
     top = a.top if a.top > 0 else None
     if a.json:

@@ -76,6 +76,7 @@ class Probe:
         self.attempt, self.match, self.max_runs, self.timeout = attempt, match and re.compile(match, re.M), max_runs, timeout
         self.by, self.parts, self.keep = by, 4 if by == "func" else 3, keep or (lambda candidate: None)
         self.runs, self.other, self.slowest, self.seen, self.want, self.best, self.out = 0, 0, 0, {}, None, None, ""
+        self.said, self.first = {}, ""      # the messages: for an input they do not count, but the report says when it is a new one
 
     def outcome(self, candidate):
         """The failure, None when there is none, False when the candidate could not be tried"""
@@ -88,7 +89,8 @@ class Probe:
         elif self.match:
             got = "output matches " + self.match.pattern if self.match.search(self.out) else None
         else:
-            got = signature(code, self.out, self.by)[:self.parts] if code != 0 else None
+            full = signature(code, self.out, self.by)
+            got, self.said[hash(candidate)] = full[:self.parts] if code != 0 else None, full[3]
         self.seen[hash(candidate)] = got
         return got
 
@@ -96,7 +98,10 @@ class Probe:
         self.want, self.best = self.outcome(candidate), candidate
         if self.want is None:
             return False
+        self.first = self.said.get(hash(candidate), "")
         again = self.outcome(candidate)
+        if self.said.get(hash(candidate)) != self.first:
+            self.first = ""                 # another one on each run says nothing
         if self.parts == 4 and again and again != self.want and again[:3] == self.want[:3]:     # a time or a temp name in the message
             self.parts, self.want = 3, again[:3]
             again = self.seen[hash(candidate)] = self.want
@@ -121,7 +126,9 @@ class Probe:
         want = self.want if isinstance(self.want, str) else ", ".join(x for x in (
             "no end within --timeout" if self.want[0] == "timeout" else "exit %s" % self.want[0], " at ".join(filter(None, self.want[1:3])),
             "".join(self.want[3:]).split("\n")[0][:200]) if x)
-        return {"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": want}
+        both = [x.strip().split("\n")[0][:120] for x in (self.first, self.said.get(hash(self.best), "") if self.first else "")]
+        new = {"message": both} if len({re.sub(r"\d+", "#", x) for x in both}) > 1 else {}
+        return dict({"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": want}, **new)
 
 
 def ddmin(items, fails):
@@ -260,7 +267,7 @@ def shrink_file(path, cmd, match=None, unit="auto", max_runs=1000, timeout=60, k
             if unit == "json":
                 raise ValueError("%s is not JSON" % path)
     with tempfile.TemporaryDirectory() as d:
-        spot = Path(d) / Path(path).name
+        spot = Path(d) / (Path(path).name.replace("%", "_") if os.name == "nt" else Path(path).name)    # cmd.exe fills in %PATH%
         arg = '"%s"' % spot if os.name == "nt" else shlex.quote(str(spot))
 
         def attempt(data, limit):
@@ -424,6 +431,8 @@ def main(a):
     print("%s in %d runs, %s%s" % (size, rep["runs"], "no single %s can go" % rep["unit"] if rep["minimal"] else
                                    "stopped at --max-runs: more could go", ": %s" % out if out else ""))
     print("the failure held on to: %s" % rep["failure"])
+    if rep.get("message"):
+        print("its message was:    %s\nand it is now:      %s\nIf that is another failure, run it again with --match." % tuple(rep["message"]))
     if rep.get("without_them"):
         print("the rest of the change %s without them" % rep["without_them"])
     if rep.get("note"):

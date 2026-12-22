@@ -149,7 +149,14 @@ class Suspect(unittest.TestCase):
         self.file("test_shop.py", "def test_bad():\n    assert 0\n")
         self.assertIn("ran no function of a source file in", self.suspect()[2])
         self.file("test_shop.py", "import nowhere\n")
+        self.assertIn("ran no pytest test", self.suspect()[2])
         self.assertIn("No module named 'nowhere'", self.suspect()[2])
+        # as tox does: the tests run, but nothing of ours is in the environment
+        self.file("test_shop.py", TESTS)
+        self.file("wrap.py", "import os, subprocess, sys\nenv = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'PYTEST', 'TESTWRIGHT'))}\n"
+                  "sys.exit(subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'test_shop.py'], env=env).returncode)\n")
+        self.assertIn("pytest ran without the recorder: tox", self.suspect(cmd='"%s" wrap.py' % sys.executable)[2])
+        self.assertIn("ran no pytest test", self.suspect(cmd="echo test result: ok. 5 passed, 0 failed, 0 filtered out, finished in 0.00 seconds")[2])
 
     def test_lines_are_shown_as_spans(self):
         self.assertEqual([suspect.spans(x) for x in ([4], [4, 5, 6, 9], [1, 3, 5, 7])], ["4", "4-6, 9", "1, 3, 5, ..."])

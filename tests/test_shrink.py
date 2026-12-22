@@ -161,9 +161,22 @@ class Input(Folder):
         code, said, small = self.shrink("a.txt", "abc x\nabc y\n", app, "--match", "^lost a tag$")
         self.assertEqual((code, small), (0, b"x"))
 
+    def test_a_new_message_at_the_same_place_is_named(self):
+        app = "import json, sys\nd = json.load(open(sys.argv[1]))\nprint(d['a'] * d['b']['c'])\n"
+        text = '{"a": 1, "b": {"x": 2}, "z": 3}'
+        code, said, small = self.shrink("a.json", text, app)
+        self.assertEqual((code, json.loads(small)), (0, {}))        # the same line, but now it is 'a' that is missing
+        self.assertIn("its message was:    KeyError: 'c'\nand it is now:      KeyError: 'a'\n", said)
+        code, said, small = self.shrink("a.json", text, app, "--match", "KeyError: 'c'")
+        self.assertEqual((code, json.loads(small)), (0, {"a": 0, "b": {}}))
+        self.assertNotIn("message", said)
+        app = "import sys\nfor n, x in enumerate(open(sys.argv[1]), 1):\n    if '?' in x: raise ValueError('line %d is odd' % n)\n"
+        code, said, small = self.shrink("a.txt", "a\nb\nc ?\n", app)
+        self.assertEqual((code, small, "message" in said), (0, b"?", False))        # another line number is no other failure
+
     def test_encodings_and_names(self):
         app = "import sys\nif b'\\xe9' in open(sys.argv[1], 'rb').read(): sys.exit('error: bad byte')\n"
-        for name in ("latin 1.txt", "a&b.txt", "a^b.txt", "it's.txt"):      # cmd.exe cuts an unquoted name at the &
+        for name in ("latin 1.txt", "a&b.txt", "a^b.txt", "it's.txt", "50%PATH%.txt"):      # cmd.exe cuts an unquoted name at the &
             self.assertEqual(self.shrink(name, b"abc\ncaf\xe9\nx\n", app)[2], b"\xe9", name)
         code, out, err = call(self.dir / "latin 1.txt", "--cmd", '%s %s "{}"' % (PY, self.dir / "app.py"), "--out", self.dir / "small")
         self.assertEqual((code, (self.dir / "small").read_bytes()), (0, b"\xe9"), err)
