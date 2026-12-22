@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (2026-12-22)
+
+- `tw.py --help` says what each of its 20 commands does. It printed only the first line of the script's own text; the list was in the file all along.
+
 ## 0.3.0 (2026-12-22)
 - New `tw.py invented PATH... [--all] [--mixed] [--json]` (code in `scripts/invented.py`): random numbers returned as measurements in JavaScript, TypeScript and Python. SKILL.md section 4 says when to run it and that a clean run proves little. Reason: an agent framework's tools returned random commit counts, coverage and latency as real, and no check here read production code for that (RESEARCH R-20261222-3).
 - New `tw.py model --mutants` (code in `scripts/model_mutants.py`): drops one guard part or one effect of a flow table at a time and names the rules no mutant breaks. A walk cut short gives `NOT SETTLED`. `tw.py model` is also quick again on tables with no view. Reason: "holds" says nothing about a rule that cannot fail; on four tables written beforehand it named 4 of 4 such rules (0 before) and one good rule that two guards protect.
