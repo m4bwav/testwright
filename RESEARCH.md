@@ -63,6 +63,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
 
+### R-20261222-6 · 2026-12-22 · A restore that only runs when the process lives
+- Summary: thermalctl (Rust, MIT, one release) changes clock and power limits and writes the way back to a file, which the next start replays after a crash or a power cut. `oldfail` had the same exposure: it held the fix in memory only while the old code was in place, so a kill at that moment lost uncommitted work, and the next run took the old code for the fix and reported the files as restored. Read in thermalctl's source: it writes its file after the change, not before as its comment says, and deletes it even when the undo failed. `undo.py` does both the other way round, and like thermalctl allows one run at a time: two overlapping runs took each other's old code for the fix.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/thermalctl/tree/f4800995d08e418b1b94bd078341ac788e805508 (src/config.rs, src/control.rs)
+- Magnitude: 0.4
+- Applied: undo.py, `oldfail --restore`, tests/test_undo.py
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling

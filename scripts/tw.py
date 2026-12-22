@@ -16,6 +16,7 @@ Commands:
                                 compare a run's metrics JSON to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
                                 prove a test fails on the old code and passes on the fix, no git stash
+  oldfail --restore [--dir D]   put the files back after an oldfail that was killed halfway
   model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
                                 fire, the shortest path to each broken rule, a Mermaid state chart;
@@ -594,6 +595,7 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
 # A fix is proven when its test passes on the working files and fails with the same files put back
 # to REF. Files are swapped one by one in place (never git stash: other sessions share the stash)
 # and get an mtime an hour older so mtime-keyed caches rebuild; the working bytes and mtimes are restored and checked afterwards, even when the command crashes.
+# undo.py keeps a copy on disk meanwhile, for a run that is killed.
 
 def _run_cmd(cmd, cwd):
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
@@ -601,12 +603,12 @@ def _run_cmd(cmd, cwd):
     return r.returncode, tail
 
 
-def oldfail(files, cmd, base, cwd, as_json):
+def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
+    import undo
     cwd = Path(cwd).resolve()
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
-    if top.returncode:
-        raise ValueError("not a git repository")
-    root = Path(top.stdout.strip())
+    root = undo.git_path("--show-toplevel", cwd)
+    home = undo.folder(cwd)
+    undo.check_free(cwd)
     saved, old, mtimes = {}, {}, {}
     for f in files:
         fp = (cwd / f).resolve()
@@ -614,11 +616,13 @@ def oldfail(files, cmd, base, cwd, as_json):
             rel = fp.relative_to(root).as_posix()
         except ValueError:
             raise ValueError(f"{f} is outside the repository {root}")
+        undo.same_tree(fp, home)
         saved[fp] = fp.read_bytes() if fp.exists() else None
         mtimes[fp] = fp.stat().st_mtime_ns if fp.exists() else None
         g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
         old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
     new_rc, new_tail = _run_cmd(cmd, cwd)
+    mine = undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
     try:
         for fp, data in old.items():
             if data is None:
@@ -630,12 +634,8 @@ def oldfail(files, cmd, base, cwd, as_json):
                 os.utime(fp, ns=(t, t))
         old_rc, old_tail = _run_cmd(cmd, cwd)
     finally:
-        for fp, data in saved.items():
-            if data is None:
-                fp.unlink(missing_ok=True)
-            else:
-                fp.write_bytes(data)
-                os.utime(fp, ns=(mtimes[fp], mtimes[fp]))
+        for line in undo.put_back(home, mine)[1]:
+            print(line, file=sys.stderr)
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
     if new_rc != 0:
         verdict = "FIX FAILS"
@@ -1064,9 +1064,9 @@ def main(argv=None):
     p = sub.add_parser("perf"); p.add_argument("run"); p.add_argument("--golden", required=True)
     p.add_argument("--history"); p.add_argument("--tolerance", type=float, default=10.0)
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
-    p = sub.add_parser("oldfail"); p.add_argument("files", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
+    p = sub.add_parser("oldfail"); p.add_argument("files", nargs="*"); p.add_argument("--cmd", dest="test_cmd")
     p.add_argument("--base", default="HEAD"); p.add_argument("--dir", default=".")
-    p.add_argument("--json", action="store_true")
+    p.add_argument("--json", action="store_true"); p.add_argument("--restore", action="store_true")
     p = sub.add_parser("newfail"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("--base", default="HEAD")
     p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
     p.add_argument("--after"); p.add_argument("--json", action="store_true")
@@ -1135,7 +1135,11 @@ def main(argv=None):
         if a.cmd == "perf":
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
-            return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+            import undo
+            if (a.files or a.test_cmd) if a.restore else not (a.files and a.test_cmd):
+                raise ValueError("oldfail needs FILE... and --cmd, or --restore without them")
+            with undo.lock(a.dir):
+                return undo.restore(a.dir) if a.restore else oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
         if a.cmd == "newfail":
             return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json)
         if a.cmd == "serve":
