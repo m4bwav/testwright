@@ -61,6 +61,29 @@ class Compare(unittest.TestCase):
         self.assertEqual([r.get("namesake") for r in rep["gone"]], [None, None])
         self.assertFalse(suitediff.compare(titled("x.t+"), titled("y.t+"))["ok"])  # the only test: gone, not an error
 
+    def placed(self, root, spec):
+        """"x/a.js:t-" -> test t, failed, in <root>/x/a.js."""
+        return [{**t, "name": t["name"].split(":")[1], "file": f"{root}/{t['name'].split(':')[0]}"} for t in tests(spec)]
+
+    def test_the_file_tells_twins_apart(self):
+        old = "x/i.js:t- x/i.js:k+ y/i.js:t+"
+        for root in ("/w/old", "/w/new", "D:\\ci\\new"):  # the same checkout, another one, one on Windows
+            self.assertTrue(suitediff.compare(self.placed("/w/old", old), self.placed(root, old))["ok"], root)
+            rep = suitediff.compare(self.placed("/w/old", old), self.placed(root, "x/i.js:t+ x/i.js:k+ y/i.js:t-"))
+            self.assertEqual((rep["new_failures"], rep["fixed"]), (["t [y/i.js]"], ["t [x/i.js]"]), root)
+            rep = suitediff.compare(self.placed("/w/old", old), self.placed(root, "x/i.js:k+ y/i.js:t+ z/i.js:t+"))
+            self.assertEqual([r["name"] for r in rep["gone"]], ["t [x/i.js]"], root)
+
+    def test_a_report_without_files_is_compared_by_name(self):
+        named = self.placed("/w", "a.js:t+ a.js:k-")
+        bare = [{"name": t["name"], "status": t["status"]} for t in named]
+        self.assertTrue(suitediff.compare(bare, named)["ok"])
+        self.assertTrue(suitediff.compare(named, bare)["ok"])
+
+    def test_folders_that_line_up_equally_well_are_not_paired(self):
+        rep = suitediff.compare(self.placed("/w", "x/i.js:t- u/i.js:k+"), self.placed("/w", "y/i.js:t+ v/i.js:k+"))
+        self.assertEqual((len(rep["gone"]), rep["fixed"]), (2, []))
+
     def test_timeout_is_a_failure(self):
         for before in ("a+", "a+ z+"):
             after = tests("a+") + [{"name": "z", "status": "timeout"}]
@@ -114,6 +137,24 @@ class Cli(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn(f"GONE test.{gone} (was failing)", out)
             self.assertNotIn("moved?", out)
+
+    def test_file_and_class_are_read_from_the_reports(self):
+        def files(ext, texts):
+            for side, text in zip(("old", "new"), texts):
+                (Path(self.tmp.name) / f"{side}{ext}").write_text(text, encoding="utf-8")
+            return [str(Path(self.tmp.name) / f"{side}{ext}") for side in ("new", "old")]
+        a, b = (BODY["failed"], ""), ("", BODY["failed"])
+        junit = files(".xml", ["<testsuites>" + "".join(f'<testcase classname="test" name="t" file="/w/{f}.test.js">{x}</testcase>'
+                                                        for f, x in zip("ab", side)) + "</testsuites>" for side in (a, b)])
+        jest = files(".json", [json.dumps({"testResults": [{"name": f"/w/{f}.js", "assertionResults": [{"fullName": "t", "status": s}]}
+                                                           for f, s in zip("ab", side)]}) for side in (("failed", "passed"), ("passed", "failed"))])
+        trx = files(".trx", ["<TestRun><Results>" + "".join(f'<UnitTestResult testId="{c}" testName="t" outcome="{s}"/>' for c, s in zip("ab", side))
+                             + "</Results><TestDefinitions>" + "".join(f'<UnitTest id="{c}"><TestMethod className="N.{c}, asm" name="t"/></UnitTest>' for c in "ab")
+                             + "</TestDefinitions></TestRun>" for side in (("Failed", "Passed"), ("Passed", "Failed"))])
+        for (new, old), label in ((junit, "test.t [b.test.js]"), (jest, "t [b.js]"), (trx, "N.b.t")):
+            code, out, _ = self.run_tw("parse", new, "--before", old)
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"NEW FAILURE {label}", out)
 
     def test_json_and_usage_errors(self):
         old, new = self.report("old.xml", "a+ b+"), self.report("new.xml", "a+ b~")

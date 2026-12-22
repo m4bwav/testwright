@@ -171,6 +171,8 @@ def parse_xml(path):
     kind = _local(root.tag)
     tests = []
     if kind == "TestRun":  # TRX
+        methods = {u.get("id"): m for u in root.iter() if _local(u.tag) == "UnitTest"
+                   for m in u if _local(m.tag) == "TestMethod"}
         for el in root.iter():
             if _local(el.tag) == "UnitTestResult":
                 outcome = el.get("outcome", "")
@@ -180,7 +182,12 @@ def parse_xml(path):
                     if _local(m.tag) == "Message" and m.text:
                         msg = m.text.strip()
                         break
-                tests.append({"name": el.get("testName"), "status": status,
+                m = methods.get(el.get("testId"))
+                cls = (m.get("className") or "").split(",")[0] if m is not None else ""
+                # MSTest names the method alone; two classes may share it
+                own = cls if not (el.get("testName") or "").startswith(cls) else ""
+                tests.append({"name": el.get("testName"), "class": own,
+                              "title": m.get("name") if m is not None else None, "status": status,
                               "time": _dur(el.get("duration")), "message": msg})
         return "trx", tests
     if kind == "test-run":  # NUnit 3 (Unity Test Framework)
@@ -205,7 +212,8 @@ def parse_xml(path):
         name = el.get("name")
         if el.get("classname"):
             name = f"{el.get('classname')}.{name}"
-        tests.append({"name": name, "title": el.get("name"), "status": status, "time": _f(el.get("time")), "message": msg})
+        tests.append({"name": name, "title": el.get("name"), "file": el.get("file"), "status": status,
+                      "time": _f(el.get("time")), "message": msg})
     return "junit", tests
 
 
@@ -216,7 +224,8 @@ def parse_json(path):
         for a in suite.get("assertionResults", []):
             st = a.get("status", "")
             status = {"passed": "passed", "failed": "failed"}.get(st, "skipped")
-            tests.append({"name": a.get("fullName") or a.get("title"), "status": status,
+            tests.append({"name": a.get("fullName") or a.get("title"), "title": a.get("title") or a.get("fullName"),
+                          "file": suite.get("name"), "status": status,
                           "time": _f(a.get("duration")) / 1000.0,
                           "message": "\n".join(a.get("failureMessages") or [])[:2000]})
     return "jest", tests
