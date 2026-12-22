@@ -36,6 +36,8 @@ The place, in the printed list, of the first function that the fix changed. "Tra
 - By the number of passing tests: up to 5, 6 of 23; 6 to 30, 22 of 49; 31 to 100, 38 of 76; more, 65 of 104.
 - Left out of the table: bugs whose fix lies wholly outside functions, such as a table or a pattern (26 of 305 in the held-out sets), bugs whose test fails before it reaches the package (9), and 4 in which no failing test ran the function that the fix changed. No ranking of functions can find them.
 - Time: with Python 3.12 the pyparsing suite took 43 s with and 44 s without the recording. With Python 3.9, which has no such light way to watch lines, it took 415 s instead of 41. For that reason 18 bugs of pyparsing were not measured.
+- The time limit came last, after a test of cachetools that never ends had kept a machine busy for two hours. It changed how the recorder saves, so the lists before and after were compared: 48 bugs of 9 packages, 33 on Python 3.9 and 15 on 3.12, each version twice. 47 lists were the same. The one that was not also differed between two runs of the old version: a `__del__` that runs when Python cleans up. No measurable difference in time (188 and 173 s on 3.9).
+- The cachetools test (before the fix of its issue 482, with `--timeout 20`): the answer after 20.8 s, 4 failing and 82 passing tests, the functions that the fix changed at places 3 and 4 of 27.
 
 ## `shrink FILE`
 
