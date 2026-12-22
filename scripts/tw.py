@@ -3,7 +3,10 @@
 
 Commands:
   detect [DIR]                  stacks and runners found in DIR
-  parse FILE... [--json]        TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary
+  parse FILE... [--before F... [--roots OLD NEW]] [--json]
+                                TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary; --before compares with
+                                an earlier report: new failures, tests gone, tests no longer run;
+                                --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
@@ -58,6 +61,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 # harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
+# harvestwright: enterprise-agent-harness-template https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template tier A 2026-12-22 (parse --before, in suitediff.py)
 import argparse
 import ast
 import json
@@ -168,6 +172,8 @@ def parse_xml(path):
     kind = _local(root.tag)
     tests = []
     if kind == "TestRun":  # TRX
+        methods = {u.get("id"): m for u in root.iter() if _local(u.tag) == "UnitTest"
+                   for m in u if _local(m.tag) == "TestMethod"}
         for el in root.iter():
             if _local(el.tag) == "UnitTestResult":
                 outcome = el.get("outcome", "")
@@ -177,7 +183,12 @@ def parse_xml(path):
                     if _local(m.tag) == "Message" and m.text:
                         msg = m.text.strip()
                         break
-                tests.append({"name": el.get("testName"), "status": status,
+                m = methods.get(el.get("testId"))
+                cls = (m.get("className") or "").split(",")[0] if m is not None else ""
+                # MSTest names the method alone; two classes may share it
+                own = cls if not (el.get("testName") or "").startswith(cls) else ""
+                tests.append({"name": el.get("testName"), "class": own,
+                              "title": m.get("name") if m is not None else None, "status": status,
                               "time": _dur(el.get("duration")), "message": msg})
         return "trx", tests
     if kind == "test-run":  # NUnit 3 (Unity Test Framework)
@@ -186,12 +197,17 @@ def parse_xml(path):
             status = {"Passed": "passed", "Failed": "failed", "Skipped": "skipped",
                       "Inconclusive": "skipped"}.get(res, res.lower())
             msg_el = el.find("failure/message")
-            tests.append({"name": el.get("fullname") or el.get("name"), "status": status,
+            tests.append({"name": el.get("fullname") or el.get("name"), "title": el.get("name"), "status": status,
                           "time": _f(el.get("duration")),
                           "message": (msg_el.text or "").strip() if msg_el is not None else ""})
         return "nunit", tests
     # JUnit (pytest, jest-junit, many others)
+    above = {child: el for el in root.iter() for child in el}
     for el in root.iter("testcase"):
+        file, up = el.get("file"), el
+        while not file and up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
+            up = above[up]
+            file = up.get("file")
         status, msg = "passed", ""
         for child in el:
             t = _local(child.tag)
@@ -202,7 +218,8 @@ def parse_xml(path):
         name = el.get("name")
         if el.get("classname"):
             name = f"{el.get('classname')}.{name}"
-        tests.append({"name": name, "status": status, "time": _f(el.get("time")), "message": msg})
+        tests.append({"name": name, "title": el.get("name"), "file": file, "status": status,
+                      "time": _f(el.get("time")), "message": msg})
     return "junit", tests
 
 
@@ -213,7 +230,8 @@ def parse_json(path):
         for a in suite.get("assertionResults", []):
             st = a.get("status", "")
             status = {"passed": "passed", "failed": "failed"}.get(st, "skipped")
-            tests.append({"name": a.get("fullName") or a.get("title"), "status": status,
+            tests.append({"name": a.get("fullName") or a.get("title"), "title": a.get("title") or a.get("fullName"),
+                          "file": suite.get("name"), "status": status,
                           "time": _f(a.get("duration")) / 1000.0,
                           "message": "\n".join(a.get("failureMessages") or [])[:2000]})
     return "jest", tests
@@ -1034,6 +1052,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("detect"); p.add_argument("dir", nargs="?", default=".")
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
+    p.add_argument("--before", nargs="+"); p.add_argument("--roots", nargs=2, metavar=("OLD", "NEW"))
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--reruns", type=int, default=0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
@@ -1090,7 +1109,19 @@ def main(argv=None):
             print(json.dumps(detect(a.dir), indent=2)); return 0
         if a.cmd == "parse":
             fmt, tests = load_tests(a.files)
-            s = summarize(tests, fmt); print_summary(s, a.json); return 1 if s["failed"] else 0
+            s = summarize(tests, fmt)
+            if a.roots and a.before is None:
+                raise ValueError("--roots goes with --before")
+            if a.before is None:
+                print_summary(s, a.json); return 1 if s["failed"] else 0
+            import suitediff
+            if {Path(f).resolve() for f in a.before} & {Path(f).resolve() for f in a.files}:
+                raise ValueError("the same file is given as the earlier and the later report")
+            s["against"] = suitediff.compare(load_tests(a.before)[1], tests, a.roots)
+            print_summary(s, a.json)
+            if not a.json:
+                print("\n".join(suitediff.lines(s["against"])))
+            return 0 if s["against"]["ok"] else 1
         if a.cmd == "run":
             return run_suite(a.dir, a.reruns, a.json)
         if a.cmd == "slow":
