@@ -585,16 +585,11 @@ def _run_cmd(cmd, cwd):
     return r.returncode, tail
 
 
-def oldfail(files, cmd, base, cwd, as_json):
-    import undo
-    with undo.lock(cwd):
-        return _oldfail(files, cmd, base, cwd, as_json)
-
-
-def _oldfail(files, cmd, base, cwd, as_json):
+def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
     import undo
     cwd = Path(cwd).resolve()
     root = undo.git_path("--show-toplevel", cwd)
+    home = undo.folder(cwd)
     undo.check_free(cwd)
     saved, old, mtimes = {}, {}, {}
     for f in files:
@@ -603,12 +598,13 @@ def _oldfail(files, cmd, base, cwd, as_json):
             rel = fp.relative_to(root).as_posix()
         except ValueError:
             raise ValueError(f"{f} is outside the repository {root}")
+        undo.same_tree(fp, home)
         saved[fp] = fp.read_bytes() if fp.exists() else None
         mtimes[fp] = fp.stat().st_mtime_ns if fp.exists() else None
         g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
         old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
     new_rc, new_tail = _run_cmd(cmd, cwd)
-    undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
+    mine = undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
     try:
         for fp, data in old.items():
             if data is None:
@@ -620,7 +616,7 @@ def _oldfail(files, cmd, base, cwd, as_json):
                 os.utime(fp, ns=(t, t))
         old_rc, old_tail = _run_cmd(cmd, cwd)
     finally:
-        for line in undo.put_back(cwd, own=True)[1]:
+        for line in undo.put_back(home, mine)[1]:
             print(line, file=sys.stderr)
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
     if new_rc != 0:
@@ -1108,15 +1104,11 @@ def main(argv=None):
         if a.cmd == "perf":
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
-            if a.restore:
-                if a.files or a.test_cmd:
-                    raise ValueError("--restore takes only --dir")
-                import undo
-                with undo.lock(a.dir):
-                    return undo.restore(a.dir)
-            if not a.files or not a.test_cmd:
-                raise ValueError("oldfail needs FILE... and --cmd, or --restore")
-            return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+            import undo
+            if (a.files or a.test_cmd) if a.restore else not (a.files and a.test_cmd):
+                raise ValueError("oldfail needs FILE... and --cmd, or --restore without them")
+            with undo.lock(a.dir):
+                return undo.restore(a.dir) if a.restore else oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
         if a.cmd == "newfail":
             return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json)
         if a.cmd == "serve":

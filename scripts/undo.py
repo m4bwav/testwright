@@ -31,6 +31,12 @@ def git_path(what, cwd):
     return Path(os.fsdecode(r.stdout).rstrip("\r\n"))  # bytes: Git writes UTF-8, a Windows locale reads cp1252
 
 
+def same_tree(path, home):
+    """The lock and the copy cover one working tree. A nested one or a submodule has its own."""
+    if folder(next(p for p in path.parents if p.exists())) != home:
+        raise ValueError(f"{path} belongs to another working tree: run oldfail with --dir inside that one")
+
+
 @contextlib.contextmanager
 def lock(cwd):
     """Hold this from before the first file is read until all are back. The lock file itself is never deleted."""
@@ -81,47 +87,46 @@ def _rows(home):
         rows = json.loads((home / "files.json").read_text(encoding="utf-8"))
         if rows and all(row.keys() >= {"path", "mtime", "mode"} and row["has"] == [(home / f"{i}.{k}").exists() for k in ("now", "old")]
                         for i, row in enumerate(rows)):
-            return rows
+            return [(Path(r["path"]), _read(home / f"{i}.now"), _read(home / f"{i}.old"), r["mtime"], r["mode"])
+                    for i, r in enumerate(rows)]
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         pass
     raise ValueError(f"the list of saved files in {home} is damaged, so nothing was touched; your versions are the .now files there")
 
 
 def save(cwd, files):
-    """files: {path: (bytes now or None, bytes at REF or None)}. Nothing may be swapped before this returns."""
+    """files: {path: (bytes now or None, bytes at REF or None)}. Swap nothing before this returns the list for `put_back`."""
     check_free(cwd)
     final = folder(cwd)
     for junk in final.parent.glob(NAME + "-*"):  # from a run killed while it wrote or deleted a copy
         shutil.rmtree(junk, ignore_errors=True)
     tmp = Path(tempfile.mkdtemp(prefix=NAME + "-", dir=final.parent))
     try:
-        rows = []
+        rows, mine = [], []
         for i, (path, versions) in enumerate(files.items()):
             for kind, data in zip(("now", "old"), versions):
                 if data is not None:
                     _write(tmp / f"{i}.{kind}", data)
             st = path.stat() if path.exists() else None
-            rows.append({"path": str(path), "mtime": st and st.st_mtime_ns, "mode": st and st.st_mode & 0o777,
-                         "has": [data is not None for data in versions]})
+            mine.append((path, *versions, st and st.st_mtime_ns, st and st.st_mode & 0o777))
+            rows.append({"path": str(path), "mtime": mine[-1][3], "mode": mine[-1][4], "has": [data is not None for data in versions]})
         _write(tmp / "files.json", json.dumps(rows, indent=1).encode())
         _move(tmp, final)  # whole or absent, never half written
+        return mine
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
 
 
-def put_back(cwd, own=False):
-    """(files put back, files left alone). own: this run did the swap, so whatever is there now is its doing.
-    Otherwise a file that is neither version was edited since and is left alone, and the copy is kept."""
-    home = folder(cwd)
-    if not home.exists():
-        return [], []
+def put_back(home, mine=None):
+    """(files put back, files left alone). mine: what `save` returned to the run that did the swap. It needs no copy on
+    disk, and whatever is there now is its doing. Without it, a file that is neither version was edited since: it is
+    left alone and the copy is kept."""
     done, left = [], []
-    for i, row in enumerate(_rows(home)):
-        path, now, old = Path(row["path"]), _read(home / f"{i}.now"), _read(home / f"{i}.old")
+    for i, (path, now, old, mtime, mode) in enumerate(_rows(home) if mine is None else mine):
         try:
             there = _read(path)
-            if there not in (now, old) and not own:
+            if there not in (now, old) and mine is None:
                 left.append(f"{path} was edited since; the saved version is {home / f'{i}.now'}")
                 continue
             if now is None:
@@ -130,13 +135,13 @@ def put_back(cwd, own=False):
                 if there != now:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(now)
-                os.chmod(path, row["mode"])
-                os.utime(path, ns=(row["mtime"], row["mtime"]))
+                os.chmod(path, mode)
+                os.utime(path, ns=(mtime, mtime))
             if there != now:
                 done.append(str(path))
         except OSError as e:
             left.append(f"{path} could not be written ({e}); the saved version is {home / f'{i}.now'}")
-    if not left:
+    if not left and home.exists():
         gone = home.with_name(NAME + "-done")
         shutil.rmtree(gone, ignore_errors=True)
         try:
@@ -153,16 +158,17 @@ def _say(text):
 
 
 def restore(cwd):
-    if not folder(cwd).exists():
+    home = folder(cwd)
+    if not home.exists():
         _say("nothing to put back")
         return 0
-    done, left = put_back(cwd)
+    done, left = put_back(home)
     for p in done:
         _say(f"put back   {p}")
     for p in left:
         _say(f"left alone {p}")
     if left:
-        _say(f"sort these out by hand, then delete {folder(cwd)}")
+        _say(f"sort these out by hand, then delete {home}")
     elif not done:
         _say("the files were already back")
     return 1 if left else 0
