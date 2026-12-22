@@ -49,6 +49,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py model --mutants`, games.md (Flow tables), bughunt.md (Oracles)
 
+### R-20261222-3 · 2026-12-22 · Random numbers returned as measurements
+- Summary: Read, not run. claude-agent-orchestration is a copy of an alpha of Claude-Flow v3 (MIT, by rUv; the copy's LICENSE names another holder). Its status page ticks "Real performance metrics" and "Real security scanning". In the code, the MCP tool described to agents as "Analyze a GitHub repository" returns commit counts, test coverage and security issues from `Math.random()` for any repository name; the system health tool does the same for latency, and model training for accuracy. The headline "2.49x to 7.47x" attention speedup matches a line that sets the speedup to 2.49 plus a random number times 4.98. A warning that the tools call no API sits in a source comment, which the calling agent never sees. `tw.py lint` reads tests, so it had nothing to say about any of this. The new check was scored on files from other repositories whose lines were labelled before the first run; it is precise and misses many, as its docstring says.
+- Track: subject
+- Sources: https://github.com/ishandutta2007/claude-agent-orchestration (commit 0bb750b: v3/@claude-flow/cli/src/mcp-tools/github-tools.ts, system-tools.ts, neural-tools.ts; v3/@claude-flow/swarm/src/attention-coordinator.ts; v3/implementation/adrs/ADR-STATUS-SUMMARY.md)
+- Magnitude: minor
+- Applied: `tw.py invented`, SKILL.md section 4
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling
