@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-12-22)
+- New `tw.py invented PATH... [--all] [--mixed] [--json]` (code in `scripts/invented.py`): random numbers returned as measurements in JavaScript, TypeScript and Python. SKILL.md section 4 says when to run it and that a clean run proves little. Reason: an agent framework's tools returned random commit counts, coverage and latency as real, and no check here read production code for that (RESEARCH R-20261222-3).
+- New `tw.py model --mutants` (code in `scripts/model_mutants.py`): drops one guard part or one effect of a flow table at a time and names the rules no mutant breaks. A walk cut short gives `NOT SETTLED`. `tw.py model` is also quick again on tables with no view. Reason: "holds" says nothing about a rule that cannot fail; on four tables written beforehand it named 4 of 4 such rules (0 before) and one good rule that two guards protect.
+- Research: a note on generated UI actions and tests that pin old code.
+
 ## 0.2.3 (2026-12-21)
 - Fix: `tw.py run` and `detect` work on .NET repositories that pick Microsoft.Testing.Platform in global.json. They always passed `--logger trx`, which that platform rejects: exit 5, zero tests, no report. They now pass `--report-xunit-trx` for xUnit v3 and `--report-trx` for the rest. Tested with a real xUnit v3 project on SDK 10.0.401; dotnet.md had said the flag is ignored without an error.
 - `tw.py lint` flags a Python `assert x is not None` standing alone, as it already did for the C# and JavaScript forms. Reason: a December 2026 study found up to 30% of assertions in agent-written suites check only that a value is present (arXiv 2612.22284).
