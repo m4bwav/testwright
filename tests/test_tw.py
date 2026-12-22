@@ -313,6 +313,99 @@ class Model(unittest.TestCase):
         t["final"] = "door == 'open'"
         self.assertEqual(tw.model_check(t)["deadlocks"], 0)
 
+    def test_mutants_name_the_rule_that_cannot_fail(self):
+        serve = self.bug["actions"][1]
+        serve.update(when="batch == 'pot' and age < 4", set={"served": "'fresh'"})  # never records an old cup
+        code, out = run("model", self.write(self.bug), "--mutants")
+        self.assertEqual(code, 0)
+        self.assertIn("mutants: 16 made, 1 caught, 13 survived, 2 change nothing, 0 undecided", out)
+        self.assertIn("NEVER BROKEN never serve old pearls", out)
+        self.assertIn("SURVIVED a cup is served: without the guard age < 4", out)
+        serve["set"] = {"served": "'fresh' if age < 4 else 'old'"}
+        code, out = run("model", self.write(self.bug), "--mutants", "--json")
+        rep = json.loads(out)["mutants"]
+        self.assertEqual((code, rep["never_broken"], rep["caught_by"]["never serve old pearls"]), (0, [], 1))
+
+    def test_mutants_edges(self):
+        code, out = run("model", str(FX / "model_bug.json"), "--mutants")
+        self.assertEqual(code, 1)
+        self.assertIn("mutants: not run, repair the broken rule first", out)
+        count = {"vars": {"n": [0, 1, 2]}, "init": {"n": 0},
+                 "actions": [{"name": "add", "when": "n < 2", "set": {"n": "n + 1"}}, {"name": "rest"}]}
+        code, out = run("model", self.write(count), "--mutants", "--json")   # no rules; one mutant counts for ever
+        rep = json.loads(out)["mutants"]
+        self.assertEqual((code, rep["made"], rep["caught"], rep["never_broken"]), (0, 2, 1, []))
+        self.assertEqual(rep["caught_by"], {"values stay in vars": 1})
+        count["vars"]["idle"] = [0, 1]; count["init"]["idle"] = 0   # 3 states reached and allowed, 6 possible
+        code, out = run("model", self.write(count), "--mutants", "--max-states", "3")
+        self.assertIn("2 made, 1 caught, 1 survived, 0 change nothing, 0 undecided", out)
+
+    ROOM = {"vars": {"n": [0, 1, 2, 3]}, "init": {"n": 0},
+            "actions": [{"name": "join", "when": "n < 2", "set": {"n": "n + 1"}}, {"name": "empty", "set": {"n": 0}}],
+            "rules": [{"name": "at most 2", "holds": "n <= 2"}, {"name": "n is n", "holds": "n == n"}]}
+
+    def mutants(self, table, *args):
+        code, out = run("model", self.write(table), "--mutants", "--json", *args)
+        self.assertEqual(code, 0)
+        return json.loads(out)["mutants"]
+
+    def test_mutants_check_rules_when_a_counter_runs_away(self):
+        rep = self.mutants(self.ROOM)       # without its guard, join counts past vars for ever
+        self.assertEqual((rep["never_broken"], rep["not_settled"]), (["n is n"], []))
+        self.assertEqual(rep["caught_by"], {"at most 2": 1, "n is n": 0, "values stay in vars": 1})
+        far = dict(self.ROOM, rules=[{"name": "far outside vars", "holds": "n <= 40"}])
+        self.assertEqual(self.mutants(far)["never_broken"], [])
+        square = dict(self.ROOM, init={"n": 2}, actions=[{"name": "square", "when": "n < 2", "set": {"n": "n * n * n"}},
+                                                         {"name": "rest"}])
+        self.assertEqual(self.mutants(square)["caught_by"]["at most 2"], 1)  # and it ends
+
+    def test_mutants_cut_short_settle_nothing(self):
+        roomy = dict(self.ROOM, vars={"n": [0, 1, 2, 3, 4, 5]})
+        rep = self.mutants(roomy, "--max-states", "3")
+        self.assertEqual((rep["never_broken"], rep["not_settled"], rep["cut_short"]), ([], ["n is n"], 1))
+        code, out = run("model", self.write(roomy), "--mutants", "--max-states", "3")
+        self.assertIn("NOT SETTLED n is n: nothing broke it, but 1 of 3 walks did not finish", out)
+        self.assertNotIn("NEVER BROKEN", out)
+        text = {"vars": {"n": [0, 1, "end"]}, "init": {"n": 0}, "rules": [{"name": "r", "holds": "n == n"}],
+                "actions": [{"name": "add", "when": "n != 'end' and n == 0", "set": {"n": "n + 1"}},
+                            {"name": "end", "when": "n == 1", "set": {"n": "'end'"}}, {"name": "rest"}]}
+        text["actions"][0]["when"] = "n != 'end' and (n == 0 or n == 'end')"
+        rep = self.mutants(text)             # 'end' + 1 cannot be computed
+        self.assertEqual((rep["not_settled"], rep["undecided"]), (["r"], ["add: without the guard n != 'end'"]))
+        still = {"vars": {"n": [0]}, "init": {"n": 0}, "actions": [{"name": "rest"}], "rules": [{"name": "r", "holds": "n == 0"}]}
+        self.assertEqual(self.mutants(still)["not_settled"], ["r"])  # nothing to drop, so nothing was tried
+
+    def test_mutants_keep_same_named_rules_apart(self):
+        twins = dict(self.ROOM, rules=[{"name": "r", "holds": "n <= 2"}, {"name": "r", "holds": "n == n"},
+                                       {"name": "values stay in vars", "holds": "n == n"}])
+        rep = self.mutants(twins)
+        self.assertEqual(rep["never_broken"], ["r (rule 2)", "values stay in vars (rule 3)"])
+        self.assertEqual((rep["caught_by"]["r (rule 1)"], rep["caught_by"]["values stay in vars"]), (1, 1))
+
+    def test_mutants_go_on_past_a_fault_and_large_values(self):
+        crash = {"vars": {"n": [0], "each": [6], "hurt": [False, True]}, "init": {"n": 0, "each": 6, "hurt": False},
+                 "actions": [{"name": "share", "set": {"each": "6 // (n + 1)"}},   # divides by zero at n = -1
+                             {"name": "take", "when": "n > 0", "set": {"n": "n - 1"}},
+                             {"name": "record", "set": {"hurt": "n < 0"}}], "rules": [{"name": "not hurt", "holds": "not hurt"}]}
+        self.assertEqual(self.mutants(crash)["never_broken"], [])
+        rich = {"vars": {"n": [0, 1000000], "r": [False, True]}, "init": {"n": 0, "r": False},
+                "actions": [{"name": "earn", "when": "n < 1000000", "set": {"n": "n + 1000000"}},
+                            {"name": "rec", "set": {"r": "n > 1000000"}}], "rules": [{"name": "not r", "holds": "not r"}]}
+        self.assertEqual(self.mutants(rich)["never_broken"], [])
+
+    def test_view_label_may_be_a_list(self):
+        t = {"vars": {"n": [0, 1]}, "init": {"n": 0}, "actions": [{"name": "x", "when": "n == 0", "set": {"n": 1}}],
+             "final": "n == 1", "view": {"labels": {"x": ["go", "on"]}}}
+        code, out = run("model", self.write(t), "--json")
+        self.assertEqual((code, json.loads(out)["arrows"]), (0, [["n=0", ["go", "on"], "n=1"]]))
+
+    def test_isolated_python_runs_the_cli(self):
+        # python -I leaves the script's folder off sys.path; only a command with its own module may need it.
+        for args in (["--help"], ["model", str(FX / "model_cellcycle.json"), "--json"]):
+            p = subprocess.run([sys.executable, "-I", str(HERE.parent / "scripts" / "tw.py"), *args], capture_output=True)
+            self.assertNotIn(b"ModuleNotFoundError", p.stderr)
+            self.assertEqual(p.returncode, 0 if args == ["--help"] else 1)
+
     def test_expressions_are_not_code(self):
         for bad in ("__import__('os').system('x')", "door.upper()", "nosuch == 1", "door =="):
             self.bug["rules"] = [{"name": "r", "holds": bad}]

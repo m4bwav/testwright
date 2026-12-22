@@ -13,9 +13,10 @@ Commands:
                                 compare a run's metrics JSON to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
                                 prove a test fails on the old code and passes on the fix, no git stash
-  model TABLE [--mermaid OUT] [--max-states N] [--json]
+  model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
-                                fire, the shortest path to each broken rule, a Mermaid state chart
+                                fire, the shortest path to each broken rule, a Mermaid state chart;
+                                --mutants drops each guard part and effect and names rules no drop breaks
   crap [PATHS] [--coverage FILE] [--threshold 30] [--top N] [--json]
                                 Python functions by CRAP = CC^2*(1-cov)^3 + CC (CC only without coverage)
   pairwise MODEL.json|- [--seed N] [--json]
@@ -893,17 +894,18 @@ def model_check(table, max_states=200000):
                        "path": [{"step": 0, "action": None, "state": name_of(seen[start]), "vars": seen[start]}] +
                                [{"step": i, "action": labels.get(a, a), "state": name_of(seen[k]),
                                  "vars": seen[k]} for i, (_, a, k) in enumerate(hops, 1)]})
-    arrows, hidden = [], 0
+    arrows, hidden = {}, 0  # a dict keeps the order and stays quick; a label may be a list, so key by text
     for a, nm, b in steps:
         va, vb = name_of(seen[a]), name_of(seen[b])
         if va == vb and (a, nm, b) not in on_path:  # a self-loop is drawn only when a path runs through it
             hidden += 1
-        elif [va, labels.get(nm, nm), vb] not in arrows:
-            arrows.append([va, labels.get(nm, nm), vb])
+        else:
+            row = [va, labels.get(nm, nm), vb]
+            arrows.setdefault(repr(row), row)
     chart_states = list(dict.fromkeys(name_of(seen[k]) for k in queue))
     reached = {n: {json.dumps(k[i]) for k in queue} for i, n in enumerate(names)}
     unreached = {n: [d for d in table["vars"][n] if json.dumps(d) not in reached[n]] for n in names}
-    return {"states": len(seen), "steps": len(steps), "chart_states": chart_states, "arrows": arrows,
+    return {"states": len(seen), "steps": len(steps), "chart_states": chart_states, "arrows": list(arrows.values()),
             "hidden_steps": hidden, "deadlocks": len(dead), "breaks": breaks, "holds": holds,
             "never_fired": [nm for nm in dict.fromkeys(a[0] for a in acts) if nm not in fired],
             "unreached_values": {n: v for n, v in unreached.items() if v},
@@ -922,9 +924,13 @@ def model_mermaid(rep):
     return "\n".join(out) + "\n"
 
 
-def model(path, mermaid, max_states, as_json):
+def model(path, mermaid, max_states, as_json, mutants=False):
     try:
-        rep = model_check(json.loads(Path(path).read_text(encoding="utf-8")), max_states)
+        table = json.loads(Path(path).read_text(encoding="utf-8"))
+        rep = model_check(table, max_states)
+        if mutants and not rep["breaks"]:
+            import model_mutants
+            rep["mutants"] = model_mutants.run(table, model_expr, max_states)
     except (KeyError, AttributeError, TypeError) as e:
         raise ValueError(f"table is malformed: {e!r}")
     if mermaid:
@@ -945,6 +951,10 @@ def model(path, mermaid, max_states, as_json):
         print("never fired: " + ", ".join(rep["never_fired"]))
     for n, vals in rep["unreached_values"].items():
         print(f"never reached: {n} = " + ", ".join(json.dumps(v) for v in vals))
+    if "mutants" in rep:
+        print("\n".join(model_mutants.lines(rep["mutants"])))
+    elif mutants:
+        print("mutants: not run, repair the broken rule first")
     return 1 if rep["breaks"] else 0
 
 
@@ -1038,6 +1048,7 @@ def main(argv=None):
     p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
     p.add_argument("--after"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
+    p.add_argument("--mutants", action="store_true")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
     p = sub.add_parser("crap"); p.add_argument("paths", nargs="*"); p.add_argument("--coverage")
     p.add_argument("--threshold", type=float, default=30.0); p.add_argument("--top", type=int, default=20)
@@ -1093,7 +1104,7 @@ def main(argv=None):
         if a.cmd == "serve":
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
-            return model(a.table, a.mermaid, a.max_states, a.json)
+            return model(a.table, a.mermaid, a.max_states, a.json, a.mutants)
         if a.cmd == "polluter":
             import polluter
             return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)

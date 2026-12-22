@@ -19,7 +19,7 @@ Stop when the bugs per hour of the best strategy fall well below the first round
 
 ## Oracles (how you know it is a bug)
 
-Crashes, exceptions, sanitizer reports, error logs and console errors are free oracles; turn them all on first (ASan/UBSan, debug builds, strict mode, `-W error`, browser console capture). Then: invariants and properties, round trips, a second implementation or the last release (differential), metamorphic relations, the docs and types, and consistency with the product's own other screens. A hunt with no oracle finds only crashes.
+Crashes, exceptions, sanitizer reports, error logs and console errors are free oracles; turn them all on first (ASan/UBSan, debug builds, strict mode, `-W error`, browser console capture). Then: invariants and properties, round trips, a second implementation or the last release (differential), metamorphic relations, the docs and types, and consistency with the product's own other screens. A hunt with no oracle finds only crashes. One property is rarely enough: a cart total that always returns zero is never negative, so pair it with one that pins the value (no coupon: the sum of price times quantity).
 
 ## Strategy catalog
 

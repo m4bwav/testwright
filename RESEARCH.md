@@ -42,6 +42,13 @@ Testing:
 - Magnitude: minor
 - Applied: none (note from the harvest of the X account @dexhorthy)
 
+### R-20261222-2 · 2026-12-22 · Rules that cannot fail: break the model on purpose
+- Summary: Addy Osmani's December 2026 articles on testing for coding agents advise three checks around a model checker: read the rules in plain words, break the design on purpose and see the checker complain, and replay every counterexample in the real product before fixing it (their game lost a finished run's score when a player paused and restarted within three seconds; 36 bot runs had missed it). They also warn that one property is rarely enough, since a total that always returns zero is never negative. Practice reports from a vendor's employee, no measurements. Here `tw.py model` printed "holds" for any rule, one that cannot fail included: the repaired tea-shop table in our own tests had such a rule. On four tables written before the code, `--mutants` named 4 of 4 rules that cannot fail (before: 0) and also one good rule that two guards protect.
+- Track: practice
+- Sources: https://addyo.substack.com/p/testing-for-coding-agents, https://x.com/addyosmani/article/2132737146096353512
+- Magnitude: minor
+- Applied: `tw.py model --mutants`, games.md (Flow tables), bughunt.md (Oracles)
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling
