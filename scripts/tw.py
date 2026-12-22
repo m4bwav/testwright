@@ -24,7 +24,8 @@ Commands:
   dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]
                                 near-duplicate Python functions by structural Jaccard
   serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...
-                                start servers, wait for their ports, run COMMAND, kill the server
+                                start servers (exit 2 if a port is already in use), wait for
+                                their ports, run COMMAND, kill the server
                                 process trees, exit with COMMAND's code (2 if a port never opens)
   newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
                                 run a check (lint, validator, test run) at REF and on the working files,
@@ -963,13 +964,16 @@ def model(path, mermaid, max_states, as_json, mutants=False):
 
 
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
-def _port_open(port, host="127.0.0.1"):
+# harvestwright: luckystrike-dj-trainer https://www.theluckystrike.co.uk/writing/dj-trainer tier - 2026-12-22 (an old server on the port)
+def _port_open(port):
     import socket
-    try:
-        with socket.create_connection((host, port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    for host in ("127.0.0.1", "::1"):  # a dev server told "localhost" may listen on ::1 only
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _start_server(cmd):
@@ -1007,6 +1011,12 @@ def serve(servers, ports, timeout, command):
         command = command[1:]
     if not servers or len(servers) != len(ports) or not command:
         print("error: give each --server a --port, and a command after --", file=sys.stderr)
+        return 2
+    busy = [port for port in dict.fromkeys(ports) if _port_open(port)]
+    if busy:  # the old server would answer, and the tests would pass or fail on its code
+        for port in busy:
+            print(f"serve: port {port} is already in use, so the tests would run against that server and not "
+                  "yours. Stop it, or give your server another port.", file=sys.stderr)
         return 2
     procs = []
     try:

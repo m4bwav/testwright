@@ -5,7 +5,7 @@ import io
 import json
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -620,6 +620,41 @@ class Serve(unittest.TestCase):
         before = marker.read_text()
         time.sleep(0.8)
         self.assertEqual(marker.read_text(), before)  # server no longer writing
+
+    # harvestwright: luckystrike-dj-trainer https://www.theluckystrike.co.uk/writing/dj-trainer tier - 2026-12-22
+    def test_port_held_by_an_old_server_is_refused(self):
+        import socket
+        ran = Path(tempfile.mkdtemp()) / "ran"
+        touch = [sys.executable, "-c", f"open(r'{ran}', 'w').close()"]
+        free = _free_port()
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+            with self.subTest(host=host), socket.socket(family) as old:
+                try:
+                    old.bind((host, 0))
+                except OSError:
+                    self.skipTest(f"no {host} here")
+                old.listen()
+                port = old.getsockname()[1]
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    code, _ = run("serve", "--server", self.http(free), "--port", str(free),
+                                  "--server", self.http(port), "--port", str(port), "--", *touch)
+                self.assertEqual(code, 2)
+                self.assertIn(f"port {port} is already in use", err.getvalue())
+                self.assertNotIn(f"port {free}", err.getvalue())  # nothing was started
+                self.assertFalse(ran.exists())
+
+    def test_server_on_ipv6_loopback_only(self):
+        import socket
+        try:
+            with socket.socket(socket.AF_INET6) as s:
+                s.bind(("::1", 0))
+                port = s.getsockname()[1]
+        except OSError:
+            self.skipTest("no ::1 here")
+        code, _ = run("serve", "--server", self.http(port).replace("127.0.0.1", "::1"), "--port", str(port),
+                      "--timeout", "10", "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 0)
 
     def test_usage(self):
         self.assertEqual(run("serve", "--server", "x", "--", "y")[0], 2)

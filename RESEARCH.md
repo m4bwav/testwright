@@ -35,6 +35,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261222-5 · 2026-12-22 · A test server left over from an earlier build
+- Summary: The write-up of a browser DJ trainer lists what broke while an agent built it; one row is that the tests ran against code already changed, because the runner had reused an old preview server. `tw.py serve` did the same: it took any listener on the port as its own server, printed "up", ran the tests against the old build and exited 0, even when the new server had died because the port was taken. It now refuses a port that is in use. The same probe only knew 127.0.0.1, so a Node server told to listen on `localhost` (`::1` on some machines) timed out although it was up; it now tries both. Playwright's `reuseExistingServer: !process.env.CI`, the value its docs suggest, keeps the trap open on a developer machine.
+- Track: practice
+- Sources: https://www.theluckystrike.co.uk/writing/dj-trainer, https://playwright.dev/docs/api/class-testconfig#test-config-web-server
+- Magnitude: minor
+- Applied: `tw.py serve`, SKILL.md section 2, js.md
+
 ### R-20261222-1 · 2026-12-22 · Generated action sequences against a running UI, and tests that pin old code
 - Summary: Read as text, nothing installed or run here. (1) Bombadil (MIT) property-tests a web or terminal UI in a loop without a model: read state, check the rules, take a weighted random action, wait for the next state. With no rules it already reports HTTP 4xx and 5xx, uncaught exceptions and console errors; rules can speak about time ("after Save, a spinner appears eventually"). The web app line in [bughunt](references/bughunt.md) names scripted routes and double submits, not generated sequences. (2) Tear (MIT) drives a real app through many action orders, controls the order of async tasks, shrinks a failure to its shortest sequence and prints a replay token: a candidate for races and lost updates. (3) Tests that pin an implementation make an agent keep old code alive through a rewrite; one team deletes the feature and its tests in a first commit, plans again, then builds. For testwright: take (3) only when the behaviour to keep is written down or pinned from outside first (see [legacy](references/legacy.md)), or the deletion loses the only record of it. For (1) and (2), plant a double-submit bug in a small app and compare time to first failure with a Playwright script before naming either tool in bughunt.
 - Track: subject
