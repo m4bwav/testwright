@@ -1012,7 +1012,11 @@ def serve(servers, ports, timeout, command):
     if not servers or len(servers) != len(ports) or not command:
         print("error: give each --server a --port, and a command after --", file=sys.stderr)
         return 2
-    busy = [port for port in dict.fromkeys(ports) if _port_open(port)]
+    twice = sorted({port for port in ports if ports.count(port) > 1})
+    if twice:  # the second server dies on the taken port, and the first one answers for both
+        print(f"error: port {', '.join(map(str, twice))} given to more than one --server", file=sys.stderr)
+        return 2
+    busy = [port for port in ports if _port_open(port)]
     if busy:  # the old server would answer, and the tests would pass or fail on its code
         for port in busy:
             print(f"serve: port {port} is already in use, so the tests would run against that server and not "

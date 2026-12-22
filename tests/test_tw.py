@@ -644,6 +644,17 @@ class Serve(unittest.TestCase):
                 self.assertNotIn(f"port {free}", err.getvalue())  # nothing was started
                 self.assertFalse(ran.exists())
 
+    def test_same_port_twice_is_refused(self):
+        port, ran = _free_port(), Path(tempfile.mkdtemp()) / "ran"
+        start = f'"{sys.executable}" -c "open(r\'{ran}\', \'w\').close()"'
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code, _ = run("serve", "--server", start, "--port", str(port), "--server", start, "--port", str(port),
+                          "--timeout", "2", "--", sys.executable, "-c", "pass")
+        self.assertEqual(code, 2)
+        self.assertIn(f"port {port} given to more than one --server", err.getvalue())
+        self.assertFalse(ran.exists())  # nothing was started
+
     def test_server_on_ipv6_loopback_only(self):
         import socket
         try:
