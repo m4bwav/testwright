@@ -35,6 +35,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261222-1 · 2026-12-22 · Generated action sequences against a running UI, and tests that pin old code
+- Summary: Read as text, nothing installed or run here. (1) Bombadil (MIT) property-tests a web or terminal UI in a loop without a model: read state, check the rules, take a weighted random action, wait for the next state. With no rules it already reports HTTP 4xx and 5xx, uncaught exceptions and console errors; rules can speak about time ("after Save, a spinner appears eventually"). The web app line in [bughunt](references/bughunt.md) names scripted routes and double submits, not generated sequences. (2) Tear (MIT) drives a real app through many action orders, controls the order of async tasks, shrinks a failure to its shortest sequence and prints a replay token: a candidate for races and lost updates. (3) Tests that pin an implementation make an agent keep old code alive through a rewrite; one team deletes the feature and its tests in a first commit, plans again, then builds. For testwright: take (3) only when the behaviour to keep is written down or pinned from outside first (see [legacy](references/legacy.md)), or the deletion loses the only record of it. For (1) and (2), plant a double-submit bug in a small app and compare time to first failure with a Playwright script before naming either tool in bughunt.
+- Track: subject
+- Sources: https://github.com/ai-that-works/ai-that-works/tree/main/2026-12-08-property-testing-formal-verification-for-uis, https://github.com/ai-that-works/ai-that-works/tree/main/2026-11-17-emergent-slop-behaviors, https://github.com/antithesishq/bombadil, https://github.com/anomalyco/tear
+- Magnitude: minor
+- Applied: none (note from the harvest of the X account @dexhorthy)
+
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
 - Track: tooling
