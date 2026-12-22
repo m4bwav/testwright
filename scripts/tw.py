@@ -9,7 +9,8 @@ Commands:
                                 --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
-  changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
+  changed COVERAGE [--base REF]
+                                changed lines without coverage (diff-cover if installed)
   lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
   plan [DIR]                    risk-first list of source files worth testing first
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
@@ -1048,7 +1049,7 @@ def serve(servers, ports, timeout, command):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="tw.py", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="tw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("detect"); p.add_argument("dir", nargs="?", default=".")
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
