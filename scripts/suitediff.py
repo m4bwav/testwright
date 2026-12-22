@@ -8,60 +8,56 @@ same name twice (two projects, parametrized cases). Standard library only.
 from collections import Counter, defaultdict
 
 RAN = {"passed", "failed", "flaky"}
-
-
-def _tail(name):
-    """`pkg.test_a.TestX.test_y[1.5]` -> `test_y[1.5]`: what stays when a test moves to another file or class."""
-    cut = min((i for i in (name.find("["), name.find("(")) if i >= 0), default=len(name))
-    return name[:cut].rsplit(".", 1)[-1] + name[cut:]
+RED = {"timeout", "error", "aborted"}  # TRX outcomes that are failures under another name
 
 
 def _by_name(tests):
     out = defaultdict(Counter)
     for t in tests:
-        out[str(t["name"])][t["status"]] += 1
+        out[str(t["name"])]["failed" if t["status"] in RED else t["status"]] += 1
     return out
 
 
-def _moves(old, new):
-    """{old name: new name} where exactly one test left and exactly one arrived with the same last part."""
-    left, came = defaultdict(list), defaultdict(list)
-    for n in old.keys() - new.keys():
-        left[_tail(n)].append(n)
-    for n in new.keys() - old.keys():
-        came[_tail(n)].append(n)
-    return {v[0]: came[k][0] for k, v in left.items() if len(v) == 1 and len(came.get(k, [])) == 1}
+def _namesakes(before, after, old, new):
+    """{old name: new name} where one test left and one with the very same title arrived in another class or file.
+    A hint for the reader and no more: a report cannot tell a moved test from a deleted one with a namesake."""
+    left, came = defaultdict(set), defaultdict(set)
+    for tests, here, there in ((before, left, new), (after, came, old)):
+        for t in tests:
+            if t.get("title") and str(t["name"]) not in there:
+                here[t["title"]].add(str(t["name"]))
+    return {min(v): min(came[k]) for k, v in left.items() if len(v) == 1 and len(came.get(k, ())) == 1}
 
 
 def compare(before, after):
-    """Two lists of {"name", "status"} -> lists of names. `new_failures`, `gone` and `not_run` are losses."""
+    """Two lists of {"name", "status"[, "title"]} -> lists of names. `new_failures`, `gone` and `not_run` are losses."""
     old, new = _by_name(before), _by_name(after)
     if not old:
         raise ValueError("the earlier report holds no tests: nothing to compare with")
-    moved = _moves(old, new)
-    if new and not moved and not old.keys() & new.keys():
+    twins = _namesakes(before, after, old, new)
+    if new and not twins and not old.keys() & new.keys():
         raise ValueError("the two reports share no test name: use the same runner and report format for both")
-    rep = {"new_failures": [], "gone": [], "not_run": [], "still_failing": [], "fixed": [],
-           "moved": [f"{a} -> {b}" for a, b in sorted(moved.items())]}
+    rep = {"new_failures": [], "gone": [], "not_run": [], "still_failing": [], "fixed": []}
     for name, was in sorted(old.items()):
-        now = new.get(moved.get(name, name), Counter())
-        label = moved.get(name, name)
+        now = new.get(name, Counter())
         gone = max(0, sum(was.values()) - sum(now.values()))
+        state = "failing" if was["failed"] else "passing" if any(was[s] for s in RAN) else "skipped"
         if gone:
-            state = "failing" if was["failed"] else "passing" if any(was[s] for s in RAN) else "skipped"
             rep["gone"].append({"name": name, "was": state, "count": gone})
+            if name in twins:
+                rep["gone"][-1]["namesake"] = twins[name]
         ran = [sum(c[s] for s in RAN) for c in (was, now)]
         stopped = ran[0] - ran[1] - gone
         if stopped > 0:
-            rep["not_run"].append({"name": label, "was": "failing" if was["failed"] else "passing", "count": stopped})
+            rep["not_run"].append({"name": name, "was": state, "count": stopped})
         worse = now["failed"] - was["failed"]
         if worse > 0:
-            rep["new_failures"].append(label)
+            rep["new_failures"].append(name)
         elif now["failed"]:
-            rep["still_failing"].append(label)
+            rep["still_failing"].append(name)
         elif was["failed"] and now["passed"] and not gone and stopped <= 0:
-            rep["fixed"].append(label)
-    came = new.keys() - old.keys() - set(moved.values())
+            rep["fixed"].append(name)
+    came = new.keys() - old.keys()
     rep["new_failures"] += sorted(n for n in came if new[n]["failed"])
     rep["added"] = len(came)
     for key in ("gone", "not_run"):  # a red test that went away is the one to look at first
@@ -76,6 +72,8 @@ def lines(rep):
            f"{len(rep['fixed'])} fixed, {rep['added']} added"]
     out += [f"  NEW FAILURE {n}" for n in rep["new_failures"]]
     for key, word in (("gone", "GONE"), ("not_run", "NOT RUN")):
-        out += [f"  {word} {r['name']} (was {r['was']}{', x%d' % r['count'] if r['count'] > 1 else ''})" for r in rep[key]]
-    out += [f"  MOVED {m}" for m in rep["moved"]]
+        for r in rep[key]:
+            more = f", x{r['count']}" if r["count"] > 1 else ""
+            more += f"; moved? the same title is now {r['namesake']}" if "namesake" in r else ""
+            out.append(f"  {word} {r['name']} (was {r['was']}{more})")
     return out

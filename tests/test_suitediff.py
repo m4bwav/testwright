@@ -51,11 +51,20 @@ class Compare(unittest.TestCase):
         self.assertEqual(self.names("a+ a+", "a+ a~", "not_run"), ["a"])
         self.assertEqual(self.names("a+ a-", "a- a-", "new_failures"), ["a"])
 
-    def test_move_is_paired_only_when_unique(self):
-        self.assertTrue(suitediff.compare(tests("x.t[1.5]+ k+"), tests("y.t[1.5]+ k+"))["ok"])
-        self.assertEqual(self.names("x.t+ k+", "y.t- k+", "new_failures"), ["y.t"])
-        self.assertEqual(self.names("x.t+ k+", "y.t~ k+", "not_run"), ["y.t"])
-        self.assertEqual(self.names("x.t+ w.t+ k+", "y.t+ k+", "gone"), ["w.t", "x.t"])
+    def test_a_namesake_is_a_hint_and_never_a_pass(self):
+        def titled(spec):
+            return [{**x, "title": x["name"].rsplit(".", 1)[-1]} for x in tests(spec)]
+        rep = suitediff.compare(titled("x.t- k+"), titled("y.t+ k+"))
+        self.assertEqual((rep["ok"], rep["fixed"], rep["gone"][0]["namesake"]), (False, [], "y.t"))
+        self.assertIn("  GONE x.t (was failing; moved? the same title is now y.t)", suitediff.lines(rep))
+        rep = suitediff.compare(titled("x.t+ w.t+ k+"), titled("y.t+ k+"))  # which of the two moved: no hint
+        self.assertEqual([r.get("namesake") for r in rep["gone"]], [None, None])
+        self.assertFalse(suitediff.compare(titled("x.t+"), titled("y.t+"))["ok"])  # the only test: gone, not an error
+
+    def test_timeout_is_a_failure(self):
+        for before in ("a+", "a+ z+"):
+            after = tests("a+") + [{"name": "z", "status": "timeout"}]
+            self.assertEqual(suitediff.compare(tests(before), after)["new_failures"], ["z"])
 
     def test_everything_gone(self):
         self.assertEqual(self.names("a+ b+", "", "gone"), ["a", "b"])
@@ -91,6 +100,20 @@ class Cli(unittest.TestCase):
         self.assertIn("GONE b (was failing)", out)
         self.assertEqual(self.run_tw("parse", same, "--before", old)[0], 0)  # red before, red now: not this change
         self.assertEqual(self.run_tw("parse", same)[0], 1)
+
+    def test_dots_in_titles_do_not_pair_different_tests(self):
+        for i, (gone, came) in enumerate((("loads config.json", "writes package.json"), ("Refunds the card.", "Shows the logo."),
+                                          ("parses v1.5", "formats v3.5"))):
+            files = []
+            for side, title, inner in (("old", gone, BODY["failed"]), ("new", came, "")):
+                p = Path(self.tmp.name) / f"{side}{i}.xml"
+                p.write_text(f'<testsuite><testcase classname="test" name="k"/><testcase classname="test" name="{title}">{inner}'
+                             "</testcase></testsuite>", encoding="utf-8")
+                files.append(str(p))
+            code, out, _ = self.run_tw("parse", files[1], "--before", files[0])
+            self.assertEqual(code, 1)
+            self.assertIn(f"GONE test.{gone} (was failing)", out)
+            self.assertNotIn("moved?", out)
 
     def test_json_and_usage_errors(self):
         old, new = self.report("old.xml", "a+ b+"), self.report("new.xml", "a+ b~")
