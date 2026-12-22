@@ -67,22 +67,40 @@ class Compare(unittest.TestCase):
 
     def test_the_file_tells_twins_apart(self):
         old = "x/i.js:t- x/i.js:k+ y/i.js:t+"
-        for root in ("/w/old", "/w/new", "D:\\ci\\new"):  # the same checkout, another one, one on Windows
-            self.assertTrue(suitediff.compare(self.placed("/w/old", old), self.placed(root, old))["ok"], root)
-            rep = suitediff.compare(self.placed("/w/old", old), self.placed(root, "x/i.js:t+ x/i.js:k+ y/i.js:t-"))
-            self.assertEqual((rep["new_failures"], rep["fixed"]), (["t [y/i.js]"], ["t [x/i.js]"]), root)
-            rep = suitediff.compare(self.placed("/w/old", old), self.placed(root, "x/i.js:k+ y/i.js:t+ z/i.js:t+"))
-            self.assertEqual([r["name"] for r in rep["gone"]], ["t [x/i.js]"], root)
+        for root, roots in (("/w/old", None), ("/w/new", ("/w/old", "/w/new")), ("D:\\ci\\new", ("/w/old/", "d:/ci/new"))):
+            def rep(after):
+                return suitediff.compare(self.placed("/w/old", old), self.placed(root, after), roots)
+            self.assertTrue(rep(old)["ok"], root)
+            flip = rep("x/i.js:t+ x/i.js:k+ y/i.js:t-")
+            self.assertEqual((flip["new_failures"], flip["fixed"]), (["t [y/i.js]"], ["t [x/i.js]"]), root)
+            self.assertEqual([r["name"] for r in rep("x/i.js:k+ y/i.js:t+ z/i.js:t+")["gone"]], ["t [x/i.js]"], root)
+
+    def test_a_package_replaced_by_a_copy_is_no_other_checkout(self):
+        old, new = "p/a/i.js:t- p/a/u.js:k+", "p/a/u.js:k+ p/c/i.js:t+ p/c/u.js:k+"
+        for root, roots in (("/w/old", None), ("/w/new", None), ("/w/new", ("/w/old", "/w/new"))):
+            rep = suitediff.compare(self.placed("/w/old", old), self.placed(root, new), roots)
+            self.assertEqual((rep["ok"], rep["fixed"]), (False, []), root)
+            self.assertEqual("note" in rep, (root, roots) == ("/w/new", None))
+        self.assertFalse(suitediff.compare(self.placed("/w/old", "a/i.js:t-"), self.placed("/w/new", "c/i.js:t+"))["ok"])
+
+    def test_paths_from_the_working_folder(self):
+        here = Path.cwd().as_posix()
+        self.assertTrue(suitediff.compare(self.placed(".", "x/i.js:t-"), self.placed(here, "x/i.js:t+"))["ok"])
+        self.assertFalse(suitediff.compare(self.placed("w", "i.js:t-"), self.placed("/w", "i.js:t+"))["ok"])  # /w is not ./w
+        here = [self.placed(f"{here}/{side}", "x/i.js:t+") for side in ("old", "new")]
+        self.assertTrue(suitediff.compare(*here, ("old", "./new/"))["ok"])
+
+    def test_roots_that_do_not_fit(self):
+        a, b = self.placed("/w/old", "x/i.js:t+"), self.placed("/w/new", "x/i.js:t+")
+        for before, after, roots in ((a, b, ("/w/odl", "/w/new")), (a, b, ("/w/old", "/w/ne")), (tests("t+"), b, ("/w/old", "/w/new"))):
+            with self.assertRaises(ValueError):
+                suitediff.compare(before, after, roots)
 
     def test_a_report_without_files_is_compared_by_name(self):
         named = self.placed("/w", "a.js:t+ a.js:k-")
         bare = [{"name": t["name"], "status": t["status"]} for t in named]
         self.assertTrue(suitediff.compare(bare, named)["ok"])
         self.assertTrue(suitediff.compare(named, bare)["ok"])
-
-    def test_folders_that_line_up_equally_well_are_not_paired(self):
-        rep = suitediff.compare(self.placed("/w", "x/i.js:t- u/i.js:k+"), self.placed("/w", "y/i.js:t+ v/i.js:k+"))
-        self.assertEqual((len(rep["gone"]), rep["fixed"]), (2, []))
 
     def test_timeout_is_a_failure(self):
         for before in ("a+", "a+ z+"):
@@ -151,7 +169,9 @@ class Cli(unittest.TestCase):
         trx = files(".trx", ["<TestRun><Results>" + "".join(f'<UnitTestResult testId="{c}" testName="t" outcome="{s}"/>' for c, s in zip("ab", side))
                              + "</Results><TestDefinitions>" + "".join(f'<UnitTest id="{c}"><TestMethod className="N.{c}, asm" name="t"/></UnitTest>' for c in "ab")
                              + "</TestDefinitions></TestRun>" for side in (("Failed", "Passed"), ("Passed", "Failed"))])
-        for (new, old), label in ((junit, "test.t [b.test.js]"), (jest, "t [b.js]"), (trx, "N.b.t")):
+        mocha = files(".mocha.xml", ["<testsuites>" + "".join(f'<testsuite file="/w/{f}.js"><testsuite><testcase name="t">{x}</testcase></testsuite></testsuite>'
+                                                              for f, x in zip("ab", side)) + "</testsuites>" for side in (a, b)])
+        for (new, old), label in ((junit, "test.t [b.test.js]"), (mocha, "t [b.js]"), (jest, "t [b.js]"), (trx, "N.b.t")):
             code, out, _ = self.run_tw("parse", new, "--before", old)
             self.assertEqual(code, 1, out)
             self.assertIn(f"NEW FAILURE {label}", out)
@@ -161,6 +181,7 @@ class Cli(unittest.TestCase):
         code, out, _ = self.run_tw("parse", new, "--before", old, "--json")
         self.assertEqual((code, json.loads(out)["against"]["not_run"][0]["name"]), (1, "b"))
         self.assertEqual(self.run_tw("parse", new, "--before", self.report("none.xml", ""))[0], 2)
+        self.assertEqual(self.run_tw("parse", new, "--roots", "a", "b")[0], 2)
         code, _, err = self.run_tw("parse", new, "--before", new)
         self.assertEqual(code, 2)
         self.assertIn("same file", err)

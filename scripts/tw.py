@@ -3,9 +3,10 @@
 
 Commands:
   detect [DIR]                  stacks and runners found in DIR
-  parse FILE... [--before F...] [--json]
+  parse FILE... [--before F... [--roots OLD NEW]] [--json]
                                 TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary; --before compares with
-                                an earlier report: new failures, tests gone, tests no longer run
+                                an earlier report: new failures, tests gone, tests no longer run;
+                                --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
@@ -201,7 +202,12 @@ def parse_xml(path):
                           "message": (msg_el.text or "").strip() if msg_el is not None else ""})
         return "nunit", tests
     # JUnit (pytest, jest-junit, many others)
+    above = {child: el for el in root.iter() for child in el}
     for el in root.iter("testcase"):
+        file, up = el.get("file"), el
+        while not file and up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
+            up = above[up]
+            file = up.get("file")
         status, msg = "passed", ""
         for child in el:
             t = _local(child.tag)
@@ -212,7 +218,7 @@ def parse_xml(path):
         name = el.get("name")
         if el.get("classname"):
             name = f"{el.get('classname')}.{name}"
-        tests.append({"name": name, "title": el.get("name"), "file": el.get("file"), "status": status,
+        tests.append({"name": name, "title": el.get("name"), "file": file, "status": status,
                       "time": _f(el.get("time")), "message": msg})
     return "junit", tests
 
@@ -1046,7 +1052,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("detect"); p.add_argument("dir", nargs="?", default=".")
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
-    p.add_argument("--before", nargs="+")
+    p.add_argument("--before", nargs="+"); p.add_argument("--roots", nargs=2, metavar=("OLD", "NEW"))
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--reruns", type=int, default=0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
@@ -1104,12 +1110,14 @@ def main(argv=None):
         if a.cmd == "parse":
             fmt, tests = load_tests(a.files)
             s = summarize(tests, fmt)
+            if a.roots and a.before is None:
+                raise ValueError("--roots goes with --before")
             if a.before is None:
                 print_summary(s, a.json); return 1 if s["failed"] else 0
             import suitediff
             if {Path(f).resolve() for f in a.before} & {Path(f).resolve() for f in a.files}:
                 raise ValueError("the same file is given as the earlier and the later report")
-            s["against"] = suitediff.compare(load_tests(a.before)[1], tests)
+            s["against"] = suitediff.compare(load_tests(a.before)[1], tests, a.roots)
             print_summary(s, a.json)
             if not a.json:
                 print("\n".join(suitediff.lines(s["against"])))

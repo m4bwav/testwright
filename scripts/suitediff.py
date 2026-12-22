@@ -6,47 +6,52 @@ the earlier run must still be there and still run. A test is its name plus the f
 because two files often hold the same title. What is still the same twice (two projects, parametrized cases) is
 counted. Standard library only.
 """
+import posixpath
+import re
 from collections import Counter, defaultdict
+from pathlib import Path
 
 RAN = {"passed", "failed", "flaky"}
 RED = {"timeout", "error", "aborted"}  # TRX outcomes that are failures under another name
 
 
 def _parts(path):
-    return tuple(p for p in path.replace("\\", "/").split("/") if p not in ("", "."))
+    path = posixpath.normpath(str(path).strip().replace("\\", "/"))
+    parts = [p for p in path.split("/") if p not in ("", ".")]
+    if re.match(r"[A-Za-z]:", path):
+        return (parts[0].lower(), *parts[1:])
+    return ("/", *parts) if path.startswith("/") else tuple(parts)
 
 
-def _roots(old, new):
-    """The folders two checkouts of one suite sit in, from the files (tuples of parts) of both reports: the pair that
-    lines up the most files. Nothing to strip when a file has one path on both sides, or when two pairs do equally well.
-    A suite of one file is taken as that file even when its folder changed name."""
-    if old & new:
-        return (), ()
-    by_name, votes = defaultdict(list), Counter()
-    for b in new:
-        by_name[b[-1]].append(b)
-    for a in old:
-        for b in by_name[a[-1]]:
-            n = next((i for i, (x, y) in enumerate(zip(a[::-1], b[::-1])) if x != y), min(len(a), len(b)))
-            votes[a[:len(a) - n], b[:len(b) - n]] += 1
-    best = sorted(votes, key=lambda r: (-votes[r], len(r[0]) + len(r[1])))[:2]
-    if not best or len(best) == 2 and (votes[best[0]], sum(map(len, best[0]))) == (votes[best[1]], sum(map(len, best[1]))):
-        return (), ()
-    return best[0]
+def _absolute(parts):
+    return parts[0] == "/" or parts[0].endswith(":")
 
 
-def _placed(before, after):
-    """Both lists with the class and the file, relative to the suite, made part of each name. Files count only when both
-    reports name them: another version of a runner may leave them out."""
+def _under(files, root, given):
+    """{file: its path in the suite's folder}. A file outside the folder keeps its whole path."""
+    if given and not any(f[:len(root)] == root or not _absolute(f) for f in files):
+        raise ValueError("--roots: a report names no file in the folder given for it")
+    return {f: f[len(root):] if len(f) > len(root) and f[:len(root)] == root else f for f in files}
+
+
+def _placed(before, after, roots=None):
+    """Both lists with the class and the file made part of each name, and a note for the reader or None. A path is taken
+    as it is written, from the folder of its own checkout (`roots`) or else the working folder. The folder is never
+    guessed: a package that was replaced by a copy looks just like a checkout with another name. Files count only when
+    both reports name them, since another version of a runner may leave them out."""
     files = [{_parts(t["file"]) for t in tests if t.get("file")} - {()} for tests in (before, after)]
-    roots = _roots(*files) if all(files) else None
-    place = [{}, {}]
-    if roots:
-        for side, root in enumerate(roots):
-            place[side] = {f: f[len(root):] if f[:len(root)] == root else ("",) + f for f in files[side]}
+    place, note = [{}, {}], None
+    if all(files):
+        tops = [_parts(r) for r in roots or (".", ".")]
+        tops = [r if r and _absolute(r) else _parts(Path.cwd().joinpath(*r)) for r in tops]
+        place = [_under(f, r, bool(roots)) for f, r in zip(files, tops)]
+        if not roots and not set(place[0].values()) & set(place[1].values()):
+            note = "no file has the same path in both reports; if they come from two checkouts, add --roots BEFORE AFTER"
         every = [f for p in place for f in p.values()]
         shared = next((i for i, x in enumerate(zip(*(f[:-1] for f in every))) if len(set(x)) > 1), min(map(len, every)) - 1)
-        place = [{k: "/".join(f[shared:]) for k, f in p.items()} for p in place]
+        place = [{k: "/".join(f[shared:]).replace("//", "/", 1) for k, f in p.items()} for p in place]
+    elif roots:
+        raise ValueError("--roots needs two reports that name their test files")
     out = []
     for tests, where in zip((before, after), place):
         out.append([])
@@ -54,7 +59,7 @@ def _placed(before, after):
             name = f"{t['class']}.{t['name']}" if t.get("class") else str(t["name"])
             file = where.get(_parts(t.get("file") or ""))
             out[-1].append({**t, "name": f"{name} [{file}]" if file else name})
-    return out
+    return (*out, note)
 
 
 def _by_name(tests):
@@ -75,11 +80,11 @@ def _namesakes(before, after, old, new):
     return {min(v): min(came[k]) for k, v in left.items() if len(v) == 1 and len(came.get(k, ())) == 1}
 
 
-def compare(before, after):
+def compare(before, after, roots=None):
     """Two lists of {"name", "status"[, "title", "class", "file"]} -> lists of names. `new_failures`, `gone` and
-    `not_run` are losses."""
+    `not_run` are losses. `roots`: the two folders the suite sat in, for reports from two checkouts."""
     shared = {str(t["name"]) for t in before} & {str(t["name"]) for t in after}
-    before, after = _placed(before, after)
+    before, after, note = _placed(before, after, roots)
     old, new = _by_name(before), _by_name(after)
     if not old:
         raise ValueError("the earlier report holds no tests: nothing to compare with")
@@ -112,6 +117,8 @@ def compare(before, after):
     for key in ("gone", "not_run"):  # a red test that went away is the one to look at first
         rep[key].sort(key=lambda r: r["was"] != "failing")
     rep["ok"] = not (rep["new_failures"] or rep["gone"] or rep["not_run"])
+    if note:
+        rep["note"] = note
     return rep
 
 
@@ -125,4 +132,4 @@ def lines(rep):
             more = f", x{r['count']}" if r["count"] > 1 else ""
             more += f"; moved? the same title is now {r['namesake']}" if "namesake" in r else ""
             out.append(f"  {word} {r['name']} (was {r['was']}{more})")
-    return out
+    return out + ([f"  NOTE {rep['note']}"] if "note" in rep else [])
