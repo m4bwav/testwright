@@ -11,7 +11,7 @@ coverage, downloads) or outcome (`healthy: Math.random() > 0.1`).
   mixed     a real or named value plus noise; listed with --mixed, never counted in the exit code
 
 Names are read from the assignment, the object keys around it, and for a bare `return` the
-function. Ids, jitter, sampling, seeds, weights and coordinates do not count. In a folder,
+function. A random value beside a flagged one in the same object counts too. Ids, jitter, sampling, seeds, weights and coordinates do not count. In a folder,
 tests, mocks, fixtures, benchmarks, examples, demos and simulators are skipped (--all reads
 them); a file named on the command line is always read.
 
@@ -34,7 +34,8 @@ MEASURE = set("""accuracy precision recall f1 auc loss confidence coverage score
     uptime usage utilization utilisation cpu gpu ram memory heap fps p50 p90 p95 p99 percentile hits hit rate rates
     percent percentage pct metric metrics stat stats statistics analytics requests errors downloads views visitors
     clones commits contributors issues vulnerabilities traffic health duration elapsed speedup temperature humidity
-    reads writes count counts load dependencies total completed failed processed rps qps bandwidth""".split())
+    reads writes count counts load dependencies total completed failed processed rps qps bandwidth
+    time cost tokens bytes records""".split())
 OUTCOME = set("success successful succeeded passed healthy valid verified online available detected compliant".split())
 NOT = set("""id ids uuid seed seeds jitter delay backoff timeout wait sleep weight weights bias noise epsilon threshold
     idx key token salt nonce color colour angle offset position velocity learning sampling initial init
@@ -59,26 +60,27 @@ def indent(line):
 
 
 def parents(lines, i):
-    """Names of the objects around line i (nearest first) and of the function it is in."""
-    keys, depth = [], indent(lines[i])
+    """Names of the objects around line i (nearest first), its function, the line its block opens on."""
+    keys, depth, block = [], indent(lines[i]), None
     for j in range(i - 1, max(-1, i - 80), -1):
         line = lines[j]
         if not line.strip() or indent(line) >= depth:
             continue
-        depth = indent(line)
+        depth, block = indent(line), j if block is None else block
         func = FUNC.search(line)
         if func:
-            return keys, func.group(1) or func.group(2)
+            return keys, func.group(1) or func.group(2), block
         opened = OPENER.search(line.rstrip())
         if opened:
             keys.append(opened.group(1))
         if depth == 0:
             break
-    return keys, ""
+    return keys, "", block
 
 
 def judge(lines, i, start):
-    """(name, kind) when the random call at lines[i][start:] is given to a measurement, else None."""
+    """What the random call at lines[i][start:] is given to: (name, kind, named as a measurement, block) or None.
+    The block is the line that opens the object the key sits in; None for a plain variable."""
     line = lines[i]
     found = [m for m in ASSIGN.finditer(line[:start])]
     j = i
@@ -86,39 +88,40 @@ def judge(lines, i, start):
             and not re.match(r"\s*return\b", lines[j]):
         j -= 1  # a value that starts on an earlier line: `score = round(` and the call below it
         found = [m for m in ASSIGN.finditer(lines[j])]
-    keys, func = parents(lines, i)
+    keys, func, block = parents(lines, i)
     if found:
         name, value = found[-1].group(1), (line[found[-1].end():] if j == i else line)
+        block = block if ":" in found[-1].group(0) and "=" not in found[-1].group(0) else None
     elif re.match(r"\s*return\b", lines[j]):
-        name, keys, value = func, [], line[line.find("return") + 6:] if "return" in line else line
+        name, keys, block, value = func, [], None, line[line.find("return") + 6:] if "return" in line else line
     else:
         return None
     own = words(name)
     if own & NOT:
         return None
     if re.search(r"^[^,;]*?[<>]=?\s*[\w.]", value[value.find("andom"):]) or re.search(r"[<>]=?\s*$", line[:start]):
-        return (name, "invented") if own & OUTCOME else None
-    if not (own | {w for k in keys[:2] for w in words(k)}) & MEASURE:
-        return None
+        return name, "invented", bool(own & (OUTCOME | {"health"})), block
+    sure = bool((own | {w for k in keys[:2] for w in words(k)}) & MEASURE)
     plain = re.sub(r"\"[^\"]*\"|'[^']*'|(//|#).*", " ", value.split(",  ")[0])
     end = re.search(r",\s*[\"'\w]+\s*[:=]|[;}]", plain)
     plain = plain[:end.start()] if end else plain
     if "?" in plain[:plain.find("andom")]:  # `n > 0 ? 35 + random : 0`: the condition gates the number, no more
         plain = plain[plain.find("?"):]
     names = set(re.findall(r"[A-Za-z_]\w*", plain))
-    return name, "mixed" if names - CALLS else "invented"
+    return name, "mixed" if names - CALLS else "invented", sure, block
 
 
 def scan_text(text):
-    lines, out = text.splitlines(), []
+    lines, hits = text.splitlines(), []
     for i, line in enumerate(lines):
         if line.lstrip().startswith(("//", "*", "/*", "#")):
             continue
         for m in RANDOM.finditer(line):
             hit = judge(lines, i, m.start())
-            if hit and (i + 1, *hit) not in out:
-                out.append((i + 1, *hit))
-    return out
+            if hit:
+                hits.append((i + 1, *hit))
+    blocks = {block for _, _, kind, sure, block in hits if sure and kind == "invented"} - {None}
+    return list(dict.fromkeys((n, name, kind) for n, name, kind, sure, block in hits if sure or block in blocks))
 
 
 def files(paths, everything):
