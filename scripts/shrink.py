@@ -75,20 +75,20 @@ class Probe:
     def __init__(self, attempt, match, max_runs, timeout, by="line", keep=None):
         self.attempt, self.match, self.max_runs, self.timeout = attempt, match and re.compile(match, re.M), max_runs, timeout
         self.by, self.parts, self.keep = by, 4 if by == "func" else 3, keep or (lambda candidate: None)
-        self.runs, self.other, self.slowest, self.seen, self.want, self.best = 0, 0, 0, {}, None, None
+        self.runs, self.other, self.slowest, self.seen, self.want, self.best, self.out = 0, 0, 0, {}, None, None, ""
 
     def outcome(self, candidate):
         """The failure, None when there is none, False when the candidate could not be tried"""
         self.runs += 1
         t = time.monotonic()
-        out, code = self.attempt(candidate, self.timeout)
+        self.out, code = self.attempt(candidate, self.timeout)
         self.slowest = max(self.slowest, time.monotonic() - t)
         if code is None:
             got = False
         elif self.match:
-            got = "output matches " + self.match.pattern if self.match.search(out) else None
+            got = "output matches " + self.match.pattern if self.match.search(self.out) else None
         else:
-            got = signature(code, out, self.by)[:self.parts] if code != 0 else None
+            got = signature(code, self.out, self.by)[:self.parts] if code != 0 else None
         self.seen[hash(candidate)] = got
         return got
 
@@ -273,14 +273,17 @@ def shrink_file(path, cmd, match=None, unit="auto", max_runs=1000, timeout=60, k
 
         def as_json(v):
             return probe(json.dumps(v, ensure_ascii=False, indent=1).encode(enc, "replace"))
+        note = {}
         try:
-            if isinstance(doc, (dict, list)) and as_json(doc):
+            if probe(b""):
+                note["note"] = "an empty file fails the same way, so the input is not to blame, or the command is wrong. It says: " + probe.out.strip()[-300:]
+            elif isinstance(doc, (dict, list)) and as_json(doc):
                 shrink_json(doc, as_json)
             else:               # no JSON, or it fails on how the file is written and not on what it says
                 unit = shrink_text(text, lambda t: probe(t.encode(enc)))[1]
         except Limit:
             full = False
-    return probe.best, dict(probe.report(full), before=len(raw), after=len(probe.best), unit=unit)
+    return probe.best, dict(probe.report(full), before=len(raw), after=len(probe.best), unit=unit, **note)
 
 
 # ---------- a change instead of an input ----------
@@ -360,7 +363,8 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
             return ("", None) if code else run(cmd, where, limit)
         probe, full = Probe(attempt, match, max_runs, timeout, "func", keep and (lambda ks: keep(patch([parts[k] for k in ks])))), True
         if probe.outcome(()) is not None:
-            raise ValueError("%s fails too: the change is not to blame, or the worktree lacks files that git ignores (--setup)" % good)
+            raise ValueError("%s fails too: the change is not to blame, the worktree lacks files that git ignores (--setup), or the command is wrong. It says: %s"
+                             % (good, probe.out.strip()[-300:]))
         every = tuple(range(len(parts)))
         if not probe.start(every):
             raise ValueError("the change does not fail on top of %s (untracked files are left out: git add them first)" % good)
@@ -422,6 +426,8 @@ def main(a):
     print("the failure held on to: %s" % rep["failure"])
     if rep.get("without_them"):
         print("the rest of the change %s without them" % rep["without_them"])
+    if rep.get("note"):
+        print(rep["note"])
     if rep["other_failures"]:
         print("%d smaller versions failed in another way and were not taken" % rep["other_failures"])
     print(body)

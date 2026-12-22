@@ -96,6 +96,8 @@ class Suspect(unittest.TestCase):
         self.assertNotIn("Cart", out)
         self.assertIn("few passing tests", out)
         self.assertEqual([len(self.rows("--top", n)["functions"]) for n in ("0", "-1", "2")], [4, 4, 2])
+        self.file("shop.py", SHOP + "\n\nDIGITS = '\\d+'\n")
+        self.rows()         # no word about the old escape: this file is not ours to judge
 
     def test_a_script_that_the_test_starts_is_seen(self):
         self.file("own/sitecustomize.py", "import builtins\nbuiltins.here_first = 1\n")       # still runs, ours only comes before it
@@ -116,6 +118,11 @@ class Suspect(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PYTEST_ADDOPTS": "-rN"}):
             got = self.rows()
         self.assertEqual((got["failing"], got["passing"]), (1, 3))
+
+    def test_a_test_that_empties_the_environment(self):
+        self.file("test_shop.py", TESTS + "\n\ndef test_clean():\n    import os\n    os.environ.clear()\n")
+        got = self.rows()
+        self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"]), (1, 3, [10]))
 
     @unittest.skipUnless(importlib.util.find_spec("xdist"), "needs pytest-xdist")
     def test_workers_of_xdist_are_seen(self):
@@ -138,6 +145,7 @@ class Suspect(unittest.TestCase):
             code, out, err = self.suspect(cmd=cmd)
             self.assertEqual((code, out), (2, ""))
             self.assertIn(why, err)
+            self.assertNotIn("\r", err)
         self.file("test_shop.py", "def test_bad():\n    assert 0\n")
         self.assertIn("ran no function of a source file in", self.suspect()[2])
         self.file("test_shop.py", "import nowhere\n")

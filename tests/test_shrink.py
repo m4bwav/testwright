@@ -69,16 +69,16 @@ class Method(unittest.TestCase):
         self.assertEqual(doc["h"], 2.5)     # the original is not changed on the way
 
     def test_a_line_brings_its_block_along(self):
-        text = "if a:\n  b\n\n  c\nelse:\n  d\n\ne {\n  f\n}\n<g>\n  h\n</g>\n  i\nj\n"
+        text = "if on:\n  b\n\n  c\nelse:\n  d\n\ne {\n  f\n}\n<g>\n  h\n</g>\n  i\nj\n"
         self.assertEqual(["".join(b) for b in shrink._blocks(text.splitlines(True))],
-                         ["if a:\n  b\n\n  c\nelse:\n  d\n\n", "e {\n  f\n}\n", "<g>\n  h\n</g>\n  i\n", "j\n"])
-        self.assertEqual(shrink._inside(["  if a:\n", "      b\n", "        c\n", "  else:\n", "\n", "      d\n"]), ["  b\n", "    c\n", "  d\n"])
+                         ["if on:\n  b\n\n  c\nelse:\n  d\n\n", "e {\n  f\n}\n", "<g>\n  h\n</g>\n  i\n", "j\n"])
+        self.assertEqual(shrink._inside(["  if on:\n", "      b\n", "        c\n", "  else:\n", "\n", "      d\n"]), ["  b\n", "    c\n", "  d\n"])
 
     def test_source_code_is_cut_by_blocks_in_few_runs(self):
-        code = "import os\n\n\n" + "".join("class C%d:\n    x = %d\n\n%s\n\n" % (i, i, "".join(
-            "    def f%d(self, n):\n        for i in range(n):\n            if i > %d:\n                return i\n        else:\n            n = 1\n        return n\n\n" % (j, j)
+        code = "import os\n\n\n" + "".join("class C%d():\n    x = %d\n\n%s\n\n" % (i, i, "".join(
+            "    def f%d(self, n):\n        for i in range(n):\n            if i > (%d):\n                return i\n        else:\n            n = 1\n        return n\n\n" % (j, j)
             for j in range(12))) for i in range(12))
-        place = "            if i > 7:\n                return i\n        else:\n"
+        place = "            if i > (7):\n                return i\n        else:\n"
         at = code.index(place, len(code) // 2) + len(place)
         code, tried = code[:at] + "            bad = [n, 1]\n" + code[at:], []
 
@@ -92,6 +92,9 @@ class Method(unittest.TestCase):
         left = "".join(shrink.shrink_blocks(code.splitlines(True), lambda ls: fails("".join(ls))))
         self.assertEqual(left, "bad = [n, 1]\n")
         self.assertLess(len(set(tried)), 40)         # by lines alone it takes 43, and the class stays around it
+        tried.clear()
+        self.assertEqual(shrink.shrink_text(code, fails), ("bad = []", "character"))
+        self.assertLess(len(set(tried)), 75)         # down to the last character: 56 runs, and 96 when the blocks are left out
 
     def test_a_block_whose_first_line_is_needed_is_cut_inside(self):
         text = "a {\n  b {\n    c\n    BAD\n  }\n  d\n}\ne\n"
@@ -170,8 +173,14 @@ class Input(Folder):
         self.assertIn("no single value can go", said)
 
     def test_an_empty_file_can_be_the_answer(self):
-        code, said, small = self.shrink("a.txt", "abc\n", "raise SystemExit('always')\n")
-        self.assertEqual((code, small), (0, b""))
+        for name, text in (("a.txt", "abc\n"), ("a.json", '{"a": [1, 2]}'), ("none.txt", "")):
+            code, said, small = self.shrink(name, text, "raise SystemExit('always')\n")
+            self.assertEqual((code, small), (0, b""))
+            self.assertIn("in %d runs" % (3 if text else 2), said)
+            self.assertIn("an empty file fails the same way, so the input is not to blame, or the command is wrong. It says: always", said)
+        code, said, err = call(self.dir / "a.json", "--cmd", "nosuchprogram {}", "--out", self.dir / "small", "--json")
+        self.assertIn("nosuchprogram", json.loads(said)["note"])
+        self.assertNotIn("an empty file", self.shrink("b.json", '{"size": 0, "x": 1, "theme": {"dark": 1}, "marks": [{"type": "bar"}]}')[1])
 
     def test_a_json_file_that_fails_for_how_it_is_written_is_cut_as_text(self):
         app = "import sys\nif '\\t' in open(sys.argv[1]).read(): sys.exit('error: a tab')\n"
@@ -364,6 +373,7 @@ class Change(Folder):
         self.assertEqual((got["before"], got["after"], b"+x = 3" in (self.dir / "all.patch").read_bytes()), (1, 1, True))
         self.commit({"app.py": "x = 4\n", "b.txt": "1\n"})
         self.assertIn("HEAD~1 fails too", self.shrink("--diff", "HEAD~1")[1])
+        self.assertIn("nosuchprogram", call("--dir", self.dir, "--cmd", "nosuchprogram", "--diff", "HEAD~1")[2])
         self.assertIn("give FILE", self.shrink("--diff", "HEAD~2", "HEAD~1", "HEAD")[1])
         code, out, err = call("--dir", self.dir, "--cmd", "%s check.py" % PY, "--diff", "HEAD~2", "--max-runs", "1")
         self.assertIn("stopped at --max-runs: more could go", out)

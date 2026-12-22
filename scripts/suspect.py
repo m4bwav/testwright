@@ -16,11 +16,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import warnings
 from pathlib import Path
 
 NAME, ENV = "testwright_suspect", "TESTWRIGHT_SUSPECT"
+# [root, folder for the results, PYTEST_ADDOPTS of the user] in the processes that record. Read now: a test may empty the environment.
+SETUP = json.loads(os.environ.get(ENV) or "null")
 NOT_OURS = re.compile(r"(^|[/\\])(site-packages|dist-packages|node_modules|\.?venv|\.tox|\.nox|\.git)[/\\]")
-FEW = 5         # with so few passing tests to compare with, the ranking found the function in 4 of 15 bugs
+FEW = 5         # with so few passing tests to compare with, the function was among the first three in 6 of 23 bugs
 # Python runs this first in every process that a test starts, then the sitecustomize that it hides, if there is one.
 SITE = """import importlib.machinery, importlib.util, os, sys
 if os.environ.get("PYTEST_CURRENT_TEST"):
@@ -77,7 +80,7 @@ lines, tests = None, {}
 
 def pytest_configure(config):
     global lines
-    root, _, old = json.loads(os.environ[ENV])
+    root, _, old = SETUP
     if getattr(config.option, "dist", "no") == "no":    # pytest-xdist: its workers must still load this file
         os.environ["PYTEST_ADDOPTS"] = old              # a pytest that a test starts must not
     lines = Lines(root)
@@ -105,15 +108,15 @@ def pytest_sessionfinish():
 
 
 def save(found):
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=json.loads(os.environ[ENV])[1], prefix="lines-", suffix=".json", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=SETUP[1], prefix="lines-", suffix=".json", delete=False) as f:
         json.dump(found, f)
 
 
 def child():
     """Called by `sitecustomize` in a Python process that a test started."""
     test = os.environ["PYTEST_CURRENT_TEST"].rpartition(" (")[0]
-    if ENV in os.environ:
-        seen = Lines(json.loads(os.environ[ENV])[0])
+    if SETUP:
+        seen = Lines(SETUP[0])
         seen.take()
         atexit.register(lambda: (save({test: {"outcome": "", "lines": seen.take()}}), seen.stop()))
 
@@ -131,7 +134,9 @@ def functions(path):
                 out.append((n.body[0].lineno, n.end_lineno, n.lineno, full))
             walk(n, full)
     try:
-        walk(ast.parse(Path(path).read_bytes()), "")
+        with warnings.catch_warnings():     # an old escape in somebody's string is not our business
+            warnings.simplefilter("ignore")
+            walk(ast.parse(Path(path).read_bytes()), "")
     except (OSError, SyntaxError, ValueError):
         pass
     return out
@@ -195,9 +200,9 @@ def main(a):
                 all_["lines"] += one["lines"]
     rows, bad, good = rank(root, found)
     if not rows:
-        why = ("the failing tests ran no function of a source file in %s: give the folder of the source with --dir" % root if bad else
+        why = ("the failing tests ran no function of a source file in %s: they fail before that, or --dir should name another folder" % root if bad else
                "no test failed" if found else "the command ran no pytest test")
-        print("suspect: %s\n%s" % (why, r.stdout.decode("utf-8", "replace").strip()[-600:]), file=sys.stderr)
+        print("suspect: %s\n%s" % (why, "\n".join(r.stdout.decode("utf-8", "replace").splitlines()).strip()[-600:]), file=sys.stderr)
         return 2
     top = a.top if a.top > 0 else None
     if a.json:
