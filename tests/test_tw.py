@@ -76,6 +76,13 @@ class Lint(unittest.TestCase):
         self.assertIn((17, "vague test name; say the scenario and the expected result"), tw.lint_file(FX / "bad_test.py"))
         self.assertIn((18, "fixed sleep in a test; wait on a condition instead"), tw.lint_file(FX / "bad_test.py"))
 
+    def test_python_presence_only_assert_is_flagged(self):
+        import tempfile
+        f = Path(tempfile.mkdtemp()) / "test_z.py"
+        f.write_text('def test_order_is_saved(db):\n    assert db.get(1) is not None\n    assert db.get(1).total == 5\n'
+                     '    assert (a is not None) == b\n')
+        self.assertEqual(tw.lint_file(f), [(2, "only checks the value exists (weak alone)")])
+
     def test_js_truthy_sleep_and_names(self):
         found = tw.lint_file(FX / "bad.test.js")
         self.assertEqual([l for l, _ in found], [2, 3, 7])  # line 6 has a good name
@@ -118,6 +125,37 @@ class Detect(unittest.TestCase):
         rows = {r["file"].replace("\\", "/"): r["has_test"] for r in json.loads(out)}
         self.assertEqual(rows, {"pkg/billing.py": True, "pkg/orphan.py": False})
 
+
+
+class DotnetPlatform(unittest.TestCase):
+    """With Microsoft.Testing.Platform picked in global.json, `--logger trx` ends in exit 5 and no tests."""
+    MTP = '{ "test": { "runner": "Microsoft.Testing.Platform" } }'
+
+    def cmd(self, global_json, project, props="", nested=False):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        if global_json:
+            (d / "global.json").write_text(global_json)
+        repo = d / "repo" if nested else d
+        repo.mkdir(exist_ok=True)
+        (repo / "T.csproj").write_text(project)
+        if props:
+            (repo / "Directory.Packages.props").write_text(props)
+        return tw.detect(repo)[0]["cmd"]
+
+    def test_vstest_stays_the_default(self):
+        for g in (None, '{ "sdk": { "version": "10.0.401" } }'):
+            self.assertIn("--logger trx", self.cmd(g, '<PackageReference Include="xunit.v3" />'))
+
+    def test_xunit_v3_uses_its_own_flag(self):
+        self.assertIn("--report-xunit-trx", self.cmd(self.MTP, '<PackageReference Include="xunit.v3" />'))
+        self.assertIn("--report-xunit-trx", self.cmd(self.MTP, "<Project/>", props='<PackageVersion Include="xunit.v3.mtp-v2" />'))
+        self.assertIn("--report-xunit-trx", self.cmd(self.MTP, '<PackageReference Include="xunit.v3" />', nested=True))
+
+    def test_trx_extension_flag(self):
+        self.assertIn(" --report-trx ", self.cmd(self.MTP, '<Project Sdk="MSTest.Sdk" />'))
+        both = '<PackageReference Include="xunit.v3" /><PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />'
+        self.assertIn(" --report-trx ", self.cmd(self.MTP, both))
 
 
 class BarePytestDetect(unittest.TestCase):

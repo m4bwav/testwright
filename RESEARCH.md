@@ -1,28 +1,84 @@
 # Research
 
-Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-21-research-pass.md](ai-docs/research/2026-11-21-research-pass.md).
+Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-21-research-pass.md](ai-docs/research/2026-11-21-research-pass.md). Related: [CHANGELOG.md](CHANGELOG.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
+
+## Current understanding (2026-12-21)
+
+- .NET has two test platforms with different report flags. Which one runs is set by global.json, and a wrong flag means no tests run, not a missing report.
+- Vitest 5 writes its json and junit reports to `.vitest/` unless told otherwise.
+- Jest Roblox is public and runs through Open Cloud; TestEZ is archived.
+- Coverage shows that lines ran. Mutation testing and assertion checks show whether a test can fail.
+
+## Open questions
+
+- Mixed .NET repositories (xUnit v3 beside MSTest on the new platform) need one TRX flag that suits all: is adding the TrxReport package to every project the only way?
+- Is there a mutation tool for Luau yet? None was looked for this time beyond the runner pages.
+- Does mutmut's next release (`--exit-code`, `junitxml`) let `tw.py parse` read survivors as failures?
 
 ## Search plan
-- Per known stack (references/*.md): runner release notes and report-flag changes.
+
+Subject:
+
+- Per known stack (references/*.md): runner release notes and report-flag changes. Start with the migration page of any new major version.
 - Across stacks: new or changed runners and JUnit-XML reporters for common languages (Go, Rust, Java/Kotlin, Ruby, PHP, Swift, C/C++), property-based tools (Hypothesis, fast-check, FsCheck, proptest), e2e and API tools (Playwright, Cypress), snapshot and visual testing, performance testing (k6, BenchmarkDotNet), data and pipeline testing (Great Expectations, dbt tests), mutation tools.
 - A stack met in use with no reference gets researched then and written to references/<stack>.md.
 
+Tooling:
+
+- Versions from npm, PyPI and NuGet of the tools named in references/; diff-cover and mutmut changelogs.
+
+Practice:
+
+- arXiv cs.SE since the last check: "test generation", "mutation testing", "flaky tests".
+
+Testing:
+
+- Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
+
+### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
+- Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
+- Track: tooling
+- Sources: https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-with-dotnet-test · https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-extensions-test-reports · https://xunit.net/docs/getting-started/v3/microsoft-testing-platform · live run
+- Magnitude: 0.6
+- Applied: `dotnet_cmd` in tw.py with three tests, dotnet.md
+
+### R-20261221-2 · 2026-12-21 · Runner and tool versions
+- Summary: Vitest 5.1.2 (reports go to `.vitest/`, `-t` joins names with ` > `, clearMocks on), Jest 30.5.2 unchanged since before the last check, pytest 9.2.0, Stryker.NET 5.2.0 (needs .NET 10), StrykerJS 10.2.0, mutmut 3.10.0 (Windows supported), diff-cover 12.0.0 (fixes line numbers with uncommitted work, drops Python 3.10 in 11.0), fast-check 5.0, xunit.v3 4.0.4, NUnit 5.0.0. The Unity command-line page moved and lists `-retry`, `-repeat` and `-randomOrderSeed`.
+- Track: subject
+- Sources: https://vitest.dev/guide/migration · https://vitest.dev/guide/reporters · https://github.com/stryker-mutator/stryker-net/releases · https://github.com/boxed/mutmut · https://github.com/Bachmann1234/diff_cover/blob/main/CHANGELOG · https://docs.unity.com/en-us/engine/6000.7/manual/programming-environment/test-framework-introduction/reference-command-line
+- Magnitude: 0.3
+- Applied: js.md, unity.md, quality.md. The fast-check 5 and NUnit 5 change lists were not read.
+
+### R-20261221-3 · 2026-12-21 · Jest Roblox is public, TestEZ is archived
+- Summary: Roblox/jest-roblox (MIT, active in December 2026) publishes `roblox/jest` on Wally and runs in Studio or through Open Cloud Luau execution (5 minutes, 10 tasks at once per place). jsdotlua/jest-lua had its last push in December 2024. Roblox/testez is archived.
+- Track: tooling
+- Sources: https://github.com/Roblox/jest-roblox · https://roblox.github.io/jest-roblox/ · https://create.roblox.com/docs/cloud/reference/features/luau-execution · https://github.com/Roblox/testez
+- Magnitude: 0.4
+- Applied: luau.md, the runner name in `detect`
+
+### R-20261221-4 · 2026-12-21 · Agent-written tests that verify little
+- Summary: In eight agent-assisted industrial repositories up to 30% of assertions check only that a value is present, and files with full line coverage kill no mutants. A second study (41,730 generations, 107 Python bugs) finds that the highest reasoning effort catches 1.2 to 1.4 times the bugs of none (tests that pass on the fixed code) while temperature hardly matters, and that coverage and mutation score understate the gain. Abstracts read, not the full papers.
+- Track: practice
+- Sources: https://arxiv.org/abs/2612.22284 · https://arxiv.org/abs/2612.25263
+- Magnitude: 0.3
+- Applied: lint rule for a lone `is not None`, quality.md
+
 ## R-007 2026-12-16 test weight and pruning by a target (built: tw.py weight)
-From the test-audit skill in mblode/agent-skills (MIT, adapted there from OpenClaw's skill of the same name, MIT), found through the ishandutta2007/Awesome-Claude-Skills list (harvest 2026-12-16). Its claim: agents write a test per small change, most of those re-assert the source or replay a stronger test through a mock, and a suite pruned by a stated target with coverage held loses little. Two mechanical signals keep a pruned suite from regrowing: the share of tracked lines that are tests plus test support (about half is its cue; it cites 69% for OpenClaw before its prune, not checked here) and an advisory cap on net new test lines per pull request (400), a warning and never a failure. testwright had `lint` for single weak tests and nothing that measured the suite as a whole or a change's test lines. Built `tw.py weight`, written fresh; the pruning method went into references/quality.md in our words. Measured on public repositories: the first held-out run (a Rust workspace) was wrong in two ways, 7 Cargo integration tests under `tests/` counted as support and 17 design documents under `docs/.../specs` counted as support, both fixed; 51 of its source files hold inline `#[cfg(test)]` modules the count cannot split, so the command now says the share is a floor. Second held-out (a Go flag library, not seen before the fixes): 7047 test lines in 35 files and 6655 implementation lines in 45 files, equal to an independent `git ls-files` and awk count; before, no command. Of six repositories two passed half: a skills repository at 70.4% whose weight was 532 eval fixture files, and the Go library at 51.4% with ordinary table tests, so the flag is a cue to read the heaviest files, never a verdict. Number 6 is skipped on purpose: R-005 is used twice above and one of the two is due to become R-006. Left: `lint` does not flag disabled tests (`it.skip`, `xit`, `@pytest.mark.skip`, `t.Skip()`), which the same skill lists and unskips first; the same repository's `tidy` skill gates a test at the moment a diff adds it.
+From the test-audit skill in mblode/agent-skills (MIT, adapted there from OpenClaw's skill of the same name, MIT), found through the ishandutta2007/Awesome-Claude-Skills list (harvest 2026-12-16). Its claim: agents write a test per small change, most of those re-assert the source or replay a stronger test through a mock, and a suite pruned by a stated target with coverage held loses little. Two mechanical signals keep a pruned suite from regrowing: the share of tracked lines that are tests plus test support (about half is its cue; it cites 69% for OpenClaw before its prune, not checked here) and an advisory cap on net new test lines per pull request (400), a warning and never a failure. testwright had `lint` for single weak tests and nothing that measured the suite as a whole or a change's test lines. Built `tw.py weight`, written fresh; the pruning method went into references/quality.md in our words. Measured on public repositories: the first held-out run (a Rust workspace) was wrong in two ways, 7 Cargo integration tests under `tests/` counted as support and 17 design documents under `docs/.../specs` counted as support, both fixed; 51 of its source files hold inline `#[cfg(test)]` modules the count cannot split, so the command now says the share is a floor. Second held-out (a Go flag library, not seen before the fixes): 7047 test lines in 35 files and 6655 implementation lines in 45 files, equal to an independent `git ls-files` and awk count; before, no command. Of six repositories two passed half: a skills repository at 70.4% whose weight was 532 eval fixture files, and the Go library at 51.4% with ordinary table tests, so the flag is a cue to read the heaviest files, never a verdict. R-006 was first filed as a second R-005. Left: `lint` does not flag disabled tests (`it.skip`, `xit`, `@pytest.mark.skip`, `t.Skip()`), which the same skill lists and unskips first; the same repository's `tidy` skill gates a test at the moment a diff adds it.
 Source: https://github.com/mblode/agent-skills/tree/main/skills/test-audit
 
 ## R-005 2026-12-14 benchmark noise floor and GPU heat (adopted in games.md)
 From a public r/aigamedev post by a solo developer who built a GPU-simulated Unity game with an agent: the agent's first guesses about frame time were mostly wrong, so he measures first; two builds run alternately A, B, A, B because laptop noise was about 2 ms and smaller gaps are not trusted; a GPU at about 75 C throttled and doubled frame times, so timing waits for it to cool. games.md already had interleaving and a trace before a fix; it gains the same-build spread as the noise floor and a temperature log with a cool-down wait between runs. Practitioner numbers, not measured here. A synthetic check run for the same post's harvest (seeded frame times with linear, thermal, step and periodic drift, 200 trials each of identical builds and a 2.5 ms gap either way) found one A run then one B run gave 184 to 200 wrong verdicts of 600, and alternating rounds with the drift fitted and a same-build noise floor gave 0 to 5. Engine tools that do it: unity-agent `perf_ab.py`, threewright `tw perf --ab`.
 Source: https://www.reddit.com/r/aigamedev/comments/1yg4ovc/i_built_a_coastal_sandbox_game_with_claude_code/
 
-## R-005 2026-12-15 stress testing from competitive programming (built: tw.py stress)
+## R-006 2026-12-15 stress testing from competitive programming (built: tw.py stress)
 From the ishandutta2007/Awesome-Competitive-Programming-Resources list (MIT, harvest 2026-12-15) and what it links: USACO Guide's stress-testing section (run the suspect solution against a trusted one on random cases until they differ; small cases usually suffice), KACTL's stress-tests (each notebook snippet checked against a naive version on about 100000 random cases with tiny sizes and value ranges, in CI) and testlib's standard checkers (MIT: whitespace-blind tokens, reals within an absolute or relative error, case-blind yes and no). testwright named differential testing as a hunt strategy but had no command to run one. Built `tw.py stress`, written fresh. Measured on planted bugs: a max-subarray bug found at n 1, a dropped last element at n 2, a wrong divisor in a mean at n 4 under `real:1e-9`; two correct mean routines differed in the 17th digit under plain tokens after 23 cases and agreed on all 200 under `real:1e-9`. Held out (graph inputs, a union-find that overwrites a parent): before, no command; after, a 2-node, 2-edge counterexample after 85 cases, while one fixed size of 50 hit an endless loop on the first case that only the timeout caught. Left for a target with solve data: AtCoder Problems fits each problem a logistic curve over contestants' ratings (slope, intercept, discrimination) and recommends problems at an 80, 50 or 20 % predicted chance of solving.
 
 ## R-004 2026-12-04 red, green and refactor as separate agents (note, not built)
-From github/awesome-copilot agents/tdd-red, tdd-green, tdd-refactor and gem-implementer (MIT, harvest 2026-12): one agent writes the failing test, another writes the least code to pass it without touching the test, a third refactors with tests green, and the implementer never reviews its own work. Prompt text only, no measured gain. Measured on the last 60 commits of six of Mark's repos: 132 commits touched tests, 126 of them changed code in the same commit (one agent wrote both), and 14 removed at least one assert line. testwright already forbids weakening or deleting a failing assertion (SKILL.md Rules), and harvest builds already get a fresh agent for the independent check. Not taken: splitting writer roles costs a subagent per phase with nothing yet showing a weakened test slipped through. Revisit if a review finds a test that was relaxed to pass; then a `tw.py` check that flags removed or loosened asserts in a diff is the cheap form.
+From github/awesome-copilot agents/tdd-red, tdd-green, tdd-refactor and gem-implementer (MIT, harvest 2026-12): one agent writes the failing test, another writes the least code to pass it without touching the test, a third refactors with tests green, and the implementer never reviews its own work. Prompt text only, no measured gain. Measured on the last 60 commits of six of the maintainer's repos: 132 commits touched tests, 126 of them changed code in the same commit (one agent wrote both), and 14 removed at least one assert line. testwright already forbids weakening or deleting a failing assertion (SKILL.md Rules), and harvest builds already get a fresh agent for the independent check. Not taken: splitting writer roles costs a subagent per phase with nothing yet showing a weakened test slipped through. Revisit if a review finds a test that was relaxed to pass; then a `tw.py` check that flags removed or loosened asserts in a diff is the cheap form.
 
 ## R-003 2026-12-04 poka-yoke hazard scan (note, not built)
-From github/awesome-copilot skills/poka-yoke (MIT, harvest 2026-12): rank a fix by what it makes impossible (control, then warning, then detection; a comment is no fix) and look for hazards through three lenses: can the wrong value fit (swappable same-type parameters, money as float), is the set complete (switch with no exhaustiveness check), is the order right (retry with no idempotency key). Its regex scanner run on Mark's Python scripts: testwright 7 low (wide positional signatures), harvestwright 24, everkeep 127, of which 41 high were adjacent `str` parameters and the 6 high M2 hits were `release_published`, a read query matched by name. Mostly noise for small stdlib CLIs, and it reviews code design, not tests, so testwright does not take it. Where it touches testing: a detection-rung fix (a test) should say it is detection, and a recurring bug is a cue to ask for a type or constraint, not only a regression test. Revisit if a target starts reviewing interface design.
+From github/awesome-copilot skills/poka-yoke (MIT, harvest 2026-12): rank a fix by what it makes impossible (control, then warning, then detection; a comment is no fix) and look for hazards through three lenses: can the wrong value fit (swappable same-type parameters, money as float), is the set complete (switch with no exhaustiveness check), is the order right (retry with no idempotency key). Its regex scanner run on the maintainer's Python scripts: testwright 7 low (wide positional signatures), harvestwright 24, everkeep 127, of which 41 high were adjacent `str` parameters and the 6 high M2 hits were `release_published`, a read query matched by name. Mostly noise for small stdlib CLIs, and it reviews code design, not tests, so testwright does not take it. Where it touches testing: a detection-rung fix (a test) should say it is detection, and a recurring bug is a cue to ask for a type or constraint, not only a regression test. Revisit if a target starts reviewing interface design.
 
 ## R-002 2026-11-28 mutation differential rerun (idea, not built)
 From unclebob's mutator via kitaekatt's clean-code-kit (harvest 2026-11-28): after a first full mutation run, keep a snapshot of survivors and each function's text hash; the next run reruns only survivors plus mutation sites in functions whose text changed, and never runs sites that no test covers (they report as uncovered without a run). mutmut already caches results per mutant, so testwright routes to it; worth adding as guidance for hand mutants in Unity and Luau, or a `tw.py` helper if a stack without a mutation tool needs repeated runs.

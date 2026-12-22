@@ -1,6 +1,7 @@
 # harvestwright: ishandutta2007-awesome-claude-skills https://github.com/ishandutta2007/Awesome-Claude-Skills tier - 2026-12-16
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -186,7 +187,8 @@ class Budget(unittest.TestCase):
             code, out = run("weight", d, "--base=--output=README.md")  # must never reach git as an option
             self.assertEqual(code, 2)
             self.assertEqual(victim.read_bytes(), before)
-            write(d, "tests/test_caf\u00e9 \"q\".py", 25)  # a name git quotes in plain numstat output
+            # names git quotes in plain numstat output; Windows allows no double quote in a file name
+            write(d, "tests/test_caf\u00e9 q.py" if os.name == "nt" else "tests/test_caf\u00e9 \"q\".py", 25)
             git(d, "add", ".")
             code, out = run("weight", d, "--base", "main", "--json")
             self.assertEqual(json.loads(out)["change"]["tests_net"], 25)
