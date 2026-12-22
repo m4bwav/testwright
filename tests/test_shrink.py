@@ -163,7 +163,8 @@ class Input(Folder):
 
     def test_encodings_and_names(self):
         app = "import sys\nif b'\\xe9' in open(sys.argv[1], 'rb').read(): sys.exit('error: bad byte')\n"
-        self.assertEqual(self.shrink("latin 1.txt", b"abc\ncaf\xe9\nx\n", app)[2], b"\xe9")
+        for name in ("latin 1.txt", "a&b.txt", "a^b.txt", "it's.txt"):      # cmd.exe cuts an unquoted name at the &
+            self.assertEqual(self.shrink(name, b"abc\ncaf\xe9\nx\n", app)[2], b"\xe9", name)
         code, out, err = call(self.dir / "latin 1.txt", "--cmd", '%s %s "{}"' % (PY, self.dir / "app.py"), "--out", self.dir / "small")
         self.assertEqual((code, (self.dir / "small").read_bytes()), (0, b"\xe9"), err)
         app = "import sys\nif 'z' in open(sys.argv[1], encoding='utf-16').read(): sys.exit('error: z')\n"

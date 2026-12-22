@@ -261,7 +261,7 @@ def shrink_file(path, cmd, match=None, unit="auto", max_runs=1000, timeout=60, k
                 raise ValueError("%s is not JSON" % path)
     with tempfile.TemporaryDirectory() as d:
         spot = Path(d) / Path(path).name
-        arg = subprocess.list2cmdline([str(spot)]) if os.name == "nt" else shlex.quote(str(spot))
+        arg = '"%s"' % spot if os.name == "nt" else shlex.quote(str(spot))
 
         def attempt(data, limit):
             spot.write_bytes(data)
