@@ -12,18 +12,22 @@ the line of code for an input. For a change, whose lines move, it is the functio
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-KIND = re.compile(r"^(?:E )?\s*(?:Unhandled exception\. |Uncaught )?([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)
-# Python and pytest name the deepest call last, JavaScript and .NET name it first.
-LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+), in (?P<func>\S+)'),
-        re.compile(r"^(?P<file>\S+\.py):(?P<line>\d+): (?P<func>\w+)", re.M)]
+KIND = re.compile(r'^(?:E )?\s*(?:Unhandled exception\. |Uncaught |Exception in thread "[^"]*" )?'
+                  r"([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)
+# Python and pytest name the deepest call last. JavaScript, .NET and Java name it first.
+LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>\S+))?'),
+        re.compile(r"^(?P<file>\S+\.py):(?P<line>\d+): (?:in )?(?P<func>\w+)", re.M)]
 FIRST = [re.compile(r"^\s+at (?:(?P<func>.+?) \()?(?P<file>\S.*?):(?P<line>\d+):\d+\)?\s*$", re.M),
          re.compile(r"^\s+at (?P<func>.+?)\(.*?\)(?: in (?P<file>.+?):line (?P<line>\d+))?\s*$", re.M)]
+SAYS = re.compile(r"\b(error|fatal|panic(ked)?)\b", re.I)
 
 
 class Limit(Exception):
@@ -31,15 +35,18 @@ class Limit(Exception):
 
 
 def signature(code, out, by="line"):
-    """What two runs must share to be the same failure: exit code, kind of error, place it came from."""
+    """What two runs must share to be the same failure: exit code, kind of error, place it came from. Without a
+    stack trace the first line that says "error" stands for both, else the last line."""
+    if code == "timeout":
+        return code, "", ""
     for end, patterns in ((-1, LAST), (0, FIRST)):
         for p in patterns:
             places = list(p.finditer(out))
             if places:
                 kinds, at = KIND.findall(out), places[end]
-                return code, kinds[end] if kinds else "", "%s %s" % (at["file"], at[by])
-    lines = [x.strip() for x in out.splitlines() if x.strip()]
-    return code, "", re.sub(r"\d+|'[^']*'|\"[^\"]*\"", "#", lines[-1]) if lines else ""
+                return code, kinds[end] if kinds else "", " ".join(x for x in (at["file"], at[by] or at["func"]) if x)
+    lines = [x.strip() for x in out.splitlines() if x.strip()] or [""]
+    return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", next((x for x in lines if SAYS.search(x)), lines[-1]))
 
 
 def run(cmd, cwd, timeout):
@@ -47,27 +54,34 @@ def run(cmd, cwd, timeout):
     p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), start_new_session=os.name != "nt")
     try:
-        return p.communicate(timeout=timeout)[0].decode("utf-8", "replace"), p.returncode
+        out, code = p.communicate(timeout=timeout)[0], p.returncode
     except subprocess.TimeoutExpired:
         import tw
         tw._kill_tree(p)
-        p.communicate()
-        return "", "timeout"
+        out, code = p.communicate()[0], "timeout"
+    return "\n".join(out.decode("utf-8", "replace").splitlines()), code
 
 
 class Probe:
     """Says whether a candidate fails like the original, runs each candidate once, and keeps the last that did."""
 
-    def __init__(self, attempt, match, max_runs, by="line"):
-        self.attempt, self.match, self.max_runs, self.by = attempt, match and re.compile(match), max_runs, by
-        self.runs, self.other, self.seen, self.want, self.best = 0, 0, {}, None, None
+    def __init__(self, attempt, match, max_runs, timeout, by="line", keep=None):
+        self.attempt, self.match, self.max_runs, self.timeout = attempt, match and re.compile(match, re.M), max_runs, timeout
+        self.by, self.keep = by, keep or (lambda candidate: None)
+        self.runs, self.other, self.slowest, self.seen, self.want, self.best = 0, 0, 0, {}, None, None
 
     def outcome(self, candidate):
+        """The failure, or None when there is none"""
         self.runs += 1
-        out, code = self.attempt(candidate)
+        t = time.monotonic()
+        out, code = self.attempt(candidate, self.timeout)
+        self.slowest = max(self.slowest, time.monotonic() - t)
         if self.match:
-            return "match" if self.match.search(out) else None
-        return signature(code, out, self.by) if code != 0 else None
+            got = "output matches " + self.match.pattern if self.match.search(out) else None
+        else:
+            got = signature(code, out, self.by) if code != 0 else None
+        self.seen[hash(candidate)] = got
+        return got
 
     def start(self, candidate):
         self.want, self.best = self.outcome(candidate), candidate
@@ -75,18 +89,25 @@ class Probe:
             return False
         if self.outcome(candidate) != self.want:
             raise ValueError("the failure changes from run to run: make it repeatable first (seed, clock, order), or pass --match")
+        if self.want[0] != "timeout":       # a cut that makes the program hang should not cost the whole --timeout
+            self.timeout = min(self.timeout, max(10, 10 * self.slowest))
         return True
 
     def __call__(self, candidate):
-        if candidate not in self.seen:
+        if hash(candidate) not in self.seen:
             if self.runs >= self.max_runs:
                 raise Limit
-            got = self.outcome(candidate)
-            self.seen[candidate] = got == self.want
-            self.other += got is not None and got != self.want
-        if self.seen[candidate]:
-            self.best = candidate
-        return self.seen[candidate]
+            self.other += self.outcome(candidate) not in (None, self.want)
+        if self.seen[hash(candidate)] != self.want:
+            return False
+        self.best = candidate
+        self.keep(candidate)
+        return True
+
+    def report(self, minimal):
+        want = self.want if isinstance(self.want, str) else ", ".join(
+            x for x in ("no end within --timeout" if self.want[0] == "timeout" else "exit %s" % self.want[0], " at ".join(filter(None, self.want[1:]))) if x)
+        return {"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": want}
 
 
 def ddmin(items, fails):
@@ -107,17 +128,15 @@ def ddmin(items, fails):
 
 
 def shrink_text(text, fails):
-    for split, most in ((lambda t: t.splitlines(True), None), (lambda t: re.findall(r"\w+|\s+|[^\w\s]", t), 2000), (list, 400)):
-        parts = split(text)
-        if most is None or len(parts) <= most:
-            text = "".join(ddmin(parts, lambda p: fails("".join(p))))
-    return text
+    """(shortest text, unit of which no single one can go). Single characters are tried only on a short rest."""
+    for unit, split in (("line", lambda t: t.splitlines(True)), ("word", lambda t: re.findall(r"\w+|\s+|[^\w\s]", t)), ("character", list)):
+        if unit != "character" or len(text) <= 400:
+            text, done = "".join(ddmin(split(text), lambda p: fails("".join(p)))), unit
+    return text, done
 
 
-def _paths(v, at=()):
-    yield at
-    for k in v if isinstance(v, dict) else range(len(v)) if isinstance(v, list) else ():
-        yield from _paths(v[k], at + (k,))
+def _below(v):
+    return list(v) if isinstance(v, dict) else list(range(len(v))) if isinstance(v, list) else []
 
 
 def _get(doc, path):
@@ -139,133 +158,149 @@ def _simpler(v):
         return list(v.values())
     if isinstance(v, list):
         return v
-    if isinstance(v, str):
-        return [s for s in ("", v[:len(v) // 2], v[len(v) // 2:]) if len(s) < len(v)]
     return [0] if isinstance(v, (int, float)) and not isinstance(v, bool) and v else []
 
 
 def shrink_json(doc, fails):
     """Cut the children of each list and object from the top down; then put a child in its parent's place, a
     shorter text or a zero wherever the failure allows. Again until a round changes nothing."""
-    def step(change):
-        done, doc_ = set(), doc
-        while True:     # the document shrinks while we walk it, so ask for the next place each time
-            todo = min((p for p in _paths(doc_) if p not in done), key=len, default=None)
-            if todo is None:
-                return doc_
-            done.add(todo)
-            doc_ = change(doc_, todo)
-
     def cut(d, path):
         v = _get(d, path)
-        if not isinstance(v, (dict, list)) or not v:
-            return d
         some = (lambda ks: {k: v[k] for k in ks}) if isinstance(v, dict) else (lambda ks: [v[k] for k in ks])
-        return _put(d, path, some(ddmin(list(v) if isinstance(v, dict) else list(range(len(v))), lambda ks: fails(_put(d, path, some(ks))))))
+        return _put(d, path, some(ddmin(_below(v), lambda ks: fails(_put(d, path, some(ks)))))) if _below(v) else d
 
     def simplify(d, path):
-        return next((new for new in (_put(d, path, s) for s in _simpler(_get(d, path))) if fails(new)), d)
+        if isinstance(_get(d, path), str):
+            return _put(d, path, shrink_text(_get(d, path), lambda t: fails(_put(d, path, t)))[0])
+        smaller = d
+        while smaller is not None:
+            d, smaller = smaller, next((n for n in (_put(smaller, path, s) for s in _simpler(_get(smaller, path))) if fails(n)), None)
+        return d
     while True:
         before = doc
-        doc = step(cut)
-        doc = step(simplify)
+        for change in cut, simplify:
+            todo = [()]
+            for path in todo:       # grows on the way: each place once, parents before children
+                doc = change(doc, path)
+                todo += [path + (k,) for k in _below(_get(doc, path))]
         if doc == before:
             return doc
 
 
-def shrink_file(path, cmd, match=None, unit="auto", max_runs=1000, timeout=60):
+def shrink_file(path, cmd, match=None, unit="auto", max_runs=1000, timeout=60, keep=None):
     """(smallest bytes, report)"""
     raw = Path(path).read_bytes()
+    enc = "utf-16" if raw[:2] == b"\xff\xfe" else "utf-8"
     try:
-        enc, text = "utf-8", raw.decode("utf-8")
+        text = raw.decode(enc)
     except UnicodeDecodeError:
         enc, text = "latin-1", raw.decode("latin-1")
     doc = None
     if unit != "text":
         try:
-            doc = json.loads(text)
+            doc = json.loads(text.lstrip("\ufeff"))
         except ValueError:
             if unit == "json":
                 raise ValueError("%s is not JSON" % path)
     with tempfile.TemporaryDirectory() as d:
         spot = Path(d) / Path(path).name
+        arg = subprocess.list2cmdline([str(spot)]) if os.name == "nt" else shlex.quote(str(spot))
 
-        def attempt(data):
+        def attempt(data, limit):
             spot.write_bytes(data)
-            out, code = run(cmd.replace("{}", '"%s"' % spot if " " in str(spot) else str(spot)), None, timeout)
+            out, code = run(cmd.replace('"{}"', "{}").replace("{}", arg), None, limit)
             return out.replace(str(spot), "{}"), code
-        probe, full = Probe(attempt, match, max_runs), True
+        probe, full, unit = Probe(attempt, match, max_runs, timeout, keep=keep), True, "value"
         if not probe.start(raw):
             raise ValueError("the command does not fail on %s" % path)
 
         def as_json(v):
             return probe(json.dumps(v, ensure_ascii=False, indent=1).encode(enc, "replace"))
-        tree = isinstance(doc, (dict, list))
         try:
-            if tree and as_json(doc):
+            if isinstance(doc, (dict, list)) and as_json(doc):
                 shrink_json(doc, as_json)
             else:               # no JSON, or it fails on how the file is written and not on what it says
-                tree = False
-                shrink_text(text, lambda t: probe(t.encode(enc)))
+                unit = shrink_text(text, lambda t: probe(t.encode(enc)))[1]
         except Limit:
             full = False
-    return probe.best, {"before": len(raw), "after": len(probe.best), "runs": probe.runs, "other_failures": probe.other,
-                        "minimal": full, "unit": "json" if tree else "text", "failure": probe.want}
+    return probe.best, dict(probe.report(full), before=len(raw), after=len(probe.best), unit=unit)
 
 
 # ---------- a change instead of an input ----------
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
 def pieces(diff):
     """[(file, header, hunk)] of a git diff. A new, deleted or binary file is one piece."""
     out = []
     for part in re.split(r"(?m)^(?=diff --git )", diff)[1:]:
         head, *hunks = re.split(r"(?m)^(?=@@ )", part)
         name = re.search(r"(?m)^\+\+\+ b/(.*?)\t?$", head)
-        name = name.group(1) if name else head.splitlines()[0].split(" b/")[-1]
+        name = (name.group(1) if name else head.splitlines()[0].split(" b/")[-1]).encode("latin-1").decode("utf-8", "replace")
         whole = not hunks or re.search(r"(?m)^(new|deleted) file mode|^GIT binary patch", head)
         out += [(name, head, "".join(hunks))] if whole else [(name, head, h) for h in hunks]
     return out
 
 
 def patch(parts):
-    text, last = "", None
-    for name, head, hunk in parts:
-        text += ("" if head == last else head) + hunk
-        last = head
+    """The pieces as one patch. Without a hunk the ones after it start on another line: git would search from the
+    old number and could settle on a place that only looks the same, so the numbers are set anew."""
+    text, last, shift = "", None, 0
+    for _, head, hunk in parts:
+        if head != last:
+            text, last, shift = text + head, head, 0
+        m = HUNK.match(hunk)
+        if m and int(m[1]) and int(m[3]):
+            old, new = int(m[2] or 1), int(m[4] or 1)
+            hunk = "@@ -%s,%d +%d,%d @@" % (m[1], old, int(m[1]) + shift, new) + hunk[m.end():]
+            shift += new - old
+        text += hunk
     return text.encode("latin-1")
 
 
-def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600):
+def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None):
     """([(file, header, hunk)] that are enough to break `good`, report)"""
-    def git(cwd, *a, data=None):
-        r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(cwd), *a], input=data, capture_output=True)
-        return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace").strip()[-300:]
-    code, top, err = git(repo, "rev-parse", "--show-toplevel")
-    if code:
-        raise ValueError(err)
-    top = top.decode("utf-8", "replace").strip()
-    code, diff, err = git(top, "diff", "--no-color", "--no-ext-diff", "--no-renames", "--binary", good, *([bad] if bad else []))
-    parts = pieces(diff.decode("latin-1"))
-    if code or not parts:
-        raise ValueError(err or "no difference between %s and %s" % (good, bad or "the working files"))
     tmp = tempfile.mkdtemp(prefix="shrink-")
-    tree = str(Path(tmp) / "tree")
-    try:
-        code, _, err = git(top, "worktree", "add", "--detach", "-q", tree, good)
+    tree, top = str(Path(tmp) / "tree"), None
+
+    def git(cwd, *a, data=None):
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "core.hooksPath=" + tmp, "-C", str(cwd), *a], input=data, capture_output=True)
+        return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace").strip()[-300:]
+
+    def must(cwd, *a):
+        code, out, err = git(cwd, *a)
         if code:
-            raise ValueError(err)
+            raise ValueError(err or "git %s failed" % a[0])
+        return out
+    try:
+        prefix = must(repo, "rev-parse", "--show-prefix").decode("utf-8", "replace").strip()
+        top = must(repo, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip()
+        parts = pieces(must(top, "diff", "--no-color", "--no-ext-diff", "--no-renames", "--binary", "-U3", "--src-prefix=a/",
+                            "--dst-prefix=b/", good, *([bad] if bad else [])).decode("latin-1"))
+        if not parts:
+            raise ValueError("no difference between %s and %s" % (good, bad or "the working files"))
+        must(top, "worktree", "add", "--detach", "-q", tree, good)
+        where, made = str(Path(tree) / prefix), []
         if setup:
-            out, code = run(setup, tree, timeout)
+            out, code = run(setup, where, timeout)
             if code != 0:
                 raise ValueError("the setup command failed: " + out.strip()[-300:])
+            must(tree, "add", "-u")     # what the setup changed or made is part of the good version, and not to blame
+            mine = [(x[:2], x[3:]) for x in must(tree, "status", "--porcelain", "-z", "--no-renames").decode("utf-8", "replace").split("\0") if x]
+            made = [n for how, n in mine if how == "??"]
+            parts = [p for p in parts if not any(p[0] == n or n[-1] == "/" and p[0].startswith(n) for _, n in mine)]
+        added = [Path(tree) / n for n, head, _ in parts if "\nnew file mode" in head]
 
-        def attempt(ks):
+        def attempt(ks, limit):
             git(tree, "checkout", "-q", "-f", "--", ".")
-            git(tree, "clean", "-f", "-d", "-q")
-            if ks and git(tree, "apply", "--whitespace=nowarn", "-", data=patch([parts[k] for k in ks]))[0]:
-                return "", 0        # this subset cannot be applied: no answer, so it stays in
-            out, code = run(cmd, tree, timeout)
-            return out.replace(tree, "{}"), code
-        probe, full = Probe(attempt, match, max_runs, "func"), True
+            for f in added:             # git clean leaves a file alone that .gitignore names
+                f.unlink(missing_ok=True)
+            git(tree, "clean", "-f", "-d", "-q", *("--exclude=/" + m for m in made))
+            code, _, err = git(tree, "apply", "--whitespace=nowarn", "-", data=patch([parts[k] for k in ks])) if ks else (0, "", "")
+            if code and len(ks) == len(parts):
+                raise ValueError("the whole change cannot be applied on %s: %s" % (good, err))
+            return ("", 0) if code else run(cmd, where, limit)      # not applied is no answer: these pieces stay together
+        probe, full = Probe(attempt, match, max_runs, timeout, "func", keep and (lambda ks: keep(patch([parts[k] for k in ks])))), True
         if probe.outcome(()) is not None:
             raise ValueError("%s fails too: the change is not to blame, or the worktree lacks files that git ignores (--setup)" % good)
         every = tuple(range(len(parts)))
@@ -277,11 +312,11 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
             ddmin(probe.best, probe)
         except Limit:
             full = False
-        return [parts[k] for k in probe.best], {"before": len(parts), "after": len(probe.best), "files": len(files), "runs": probe.runs,
-                                                "other_failures": probe.other, "minimal": full, "failure": probe.want}
+        return [parts[k] for k in probe.best], dict(probe.report(full), before=len(parts), after=len(probe.best), files=len(files), unit="hunk")
     finally:
-        git(top, "worktree", "remove", "--force", tree)
-        shutil.rmtree(tmp, ignore_errors=True)
+        if top:
+            git(top, "worktree", "remove", "--force", tree)
+        shutil.rmtree(tmp, ignore_errors=True)      # git leaves the folder when an ignored link such as node_modules is in it
 
 
 def _short(text, where=""):
@@ -290,27 +325,34 @@ def _short(text, where=""):
 
 def main(a):
     try:
-        if a.diff:
+        for name, v in (("--max-runs", a.max_runs), ("--timeout", a.timeout)):
+            if v is not None and not 0 < v < 1e6:
+                raise ValueError("%s must be above 0" % name)
+        out = Path(a.out) if a.out else None
+        if a.diff and not a.file and len(a.diff) < 3:
             got, rep = shrink_diff(a.dir, a.diff[0], a.diff[1] if len(a.diff) > 1 else None, a.test_cmd, a.match, a.setup,
-                                   a.max_runs or 200, a.timeout or 600)
-            body = "".join("%s\n%s" % (n, _short(h.encode("latin-1").decode("utf-8", "replace"))) for n, _, h in got)
+                                   a.max_runs or 200, a.timeout or 600, out and out.write_bytes)
+            body = _short("".join("%s\n%s" % (n, h.encode("latin-1").decode("utf-8", "replace")) for n, _, h in got))
             size = "%d of %d hunks (%d files)" % (rep["after"], rep["before"], rep["files"])
-        elif a.file and "{}" in a.test_cmd:
-            got, rep = shrink_file(a.file, a.test_cmd, a.match, a.unit, a.max_runs or 1000, a.timeout or 60)
-            out = Path(a.out or Path(a.file).stem + ".min" + Path(a.file).suffix)
+        elif a.file and not a.diff and "{}" in a.test_cmd:
+            out = out or Path(Path(a.file).stem + ".shrunk" + Path(a.file).suffix)
+            if out.exists() and out.samefile(a.file):
+                raise ValueError("--out would overwrite %s" % a.file)
+            got, rep = shrink_file(a.file, a.test_cmd, a.match, a.unit, a.max_runs or 1000, a.timeout or 60, out.write_bytes)
             out.write_bytes(got)
-            rep["out"] = str(out)
             body = _short(got.decode("utf-8", "replace"), ", all of it in %s" % out)
-            size = "%d -> %d bytes, %s" % (rep["before"], rep["after"], out)
+            size = "%d -> %d bytes" % (rep["before"], rep["after"])
         else:
             raise ValueError("give FILE and a --cmd with {} where the file goes, or --diff GOOD [BAD]")
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, re.error) as e:
         print("shrink: %s" % e, file=sys.stderr)
         return 2
     if a.json:
-        print(json.dumps(dict(rep, result=body), indent=2, ensure_ascii=False))
+        print(json.dumps(dict(rep, out=out and str(out), result=body), indent=2, ensure_ascii=False))
         return 0
-    print("%s in %d runs%s" % (size, rep["runs"], "" if rep["minimal"] else "; stopped at --max-runs, more could go"))
+    print("%s in %d runs, %s%s" % (size, rep["runs"], "no single %s can go" % rep["unit"] if rep["minimal"] else
+                                   "stopped at --max-runs: more could go", ": %s" % out if out else ""))
+    print("the failure held on to: %s" % rep["failure"])
     if rep["other_failures"]:
         print("%d smaller versions failed in another way and were not taken" % rep["other_failures"])
     print(body)
