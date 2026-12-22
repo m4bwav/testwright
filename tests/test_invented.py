@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -37,6 +38,7 @@ class Scan(unittest.TestCase):
 
     def test_value_on_the_next_line(self):
         self.assertEqual(names("score = round(\n    random.uniform(0.5, 1), 2)\n"), ["score"])
+        self.assertEqual(names("score = round(\n    random.uniform(0.5, 1), ndigits=2)\n"), ["score"])
 
     def test_a_neighbour_in_the_same_object_counts_but_not_in_another(self):
         text = "a = {\n  latency: Math.random(),\n  pool: Math.random(),\n}\nb = {\n  pool: Math.random(),\n}\n"
@@ -57,6 +59,42 @@ class Scan(unittest.TestCase):
     def test_a_real_value_with_noise_is_mixed(self):
         self.assertEqual(names("rate = measured.rate + random.uniform(-0.1, 0.1)\n", "mixed"), ["rate"])
         self.assertEqual(names("cpu = n > 0 ? 35 + Math.random() * 30 : 0;\n"), ["cpu"])
+
+    def test_the_function_is_named_past_async_and_control_blocks(self):
+        for text, line in (("async function measureLatency() {\n  return 20 + Math.random() * 80;\n}\n", 2),
+                           ("async def latency():\n    return random.random()\n", 2),
+                           ("  async getLatency(): Promise<number> {\n    return Math.random() * 80;\n  }\n", 2),
+                           ("function latency(a) {\n  if (a) {\n    return Math.random();\n  }\n}\n", 3)):
+            self.assertEqual([(n, k) for n, _, k in invented.scan_text(text)], [(line, "invented")], text)
+
+    def test_an_animation_duration_is_not_a_measurement(self):
+        for text in ("p = {\n  left: Math.random() * 100,\n  duration: 2 + Math.random(),\n}\n",
+                     "p = { opacity: 1, duration: 2 + Math.random() };\n",
+                     "a.style = { animationDuration: Math.random() };\n"):
+            self.assertEqual(invented.scan_text(text), [], text)
+        self.assertEqual(names("r = {\n  ok: true,\n  duration: Math.random(),\n}\n"), ["duration"])
+        self.assertEqual(names("r = {\n  width: 5,\n  latency: Math.random(),\n}\n"), ["latency"])
+
+    def test_names_imported_from_random(self):
+        self.assertEqual(names("from random import randint\nerrors = randint(0, 9)\n"), ["errors"])
+        self.assertEqual(names("from random import (\n    choice,\n    uniform as u,  # x\n)\nlatency = u(0, 9)\n"), ["latency"])
+        self.assertEqual(invented.scan_text("errors = randint(0, 9)\nfrom random import choice\n"), [])
+
+    def test_line_numbers_match_an_editor(self):
+        self.assertEqual(invented.scan_text("a\f\u2028b\r\n\r\nlatency = random.random()\r\n"), [(3, "latency", "invented")])
+
+    def test_slow_inputs_stay_quick(self):
+        call = "Math.random()"
+        inputs = {"spaces": ("a:" + " " * 900 + call + "\n") * 20,
+                  "calls": ("  " + ",".join([call] * 68) + "\n") * 2000,
+                  "calls in one value": ("  a: [" + ",".join([call] * 68) + "],\n") * 2000,
+                  "letters": "".join(" " * (80 - n) + "a" * 910 + "\n" for n in range(80))
+                             + (" " * 90 + "latency: " + call + ",\n") * 200,
+                  "brackets": ("f()" * 320 + "{\n") * 500 + ("a=(" * 300 + "\n") * 500}
+        for name, text in inputs.items():
+            start = time.perf_counter()
+            invented.scan_text(text)
+            self.assertLess(time.perf_counter() - start, 5, name)  # each took far longer, or grew faster than its size
 
     def test_a_minified_line_is_passed_over(self):
         self.assertEqual(invented.scan_text("a={b:function(c){return c}};" * 2000 + "x={latency:Math.random()}"), [])
