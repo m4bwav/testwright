@@ -1,0 +1,123 @@
+# harvestwright: thermalctl https://github.com/ashishpatel26/thermalctl tier - 2026-12-22
+"""tw.py oldfail keeps a copy on disk, so a killed run cannot lose the fix."""
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import tw  # noqa: E402
+import undo  # noqa: E402
+
+FIX, OLD = b"fixed\r\n", b"bug\n"
+NEW = bytes(range(256))
+
+
+def run(*argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = tw.main(list(argv))
+    return code, out.getvalue()
+
+
+class Undo(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = Path(tmp.name).resolve()
+        for a in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"],
+                  ["config", "core.autocrlf", "false"]):
+            self.git(*a)
+        self.a, self.new = self.d / "a.txt", self.d / "new.bin"
+        self.a.write_bytes(OLD)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "bug")
+        self.a.write_bytes(FIX)
+        self.new.write_bytes(NEW)
+
+    def git(self, *a):
+        subprocess.run(["git", *a], cwd=self.d, check=True, capture_output=True)
+
+    def swapped(self):
+        """The state a killed run leaves behind."""
+        undo.save(self.d, {self.a: (FIX, OLD), self.new: (NEW, None)})
+        self.a.write_bytes(OLD)
+        self.new.unlink()
+
+    def both(self):
+        return [p.read_bytes() if p.exists() else None for p in (self.a, self.new)]
+
+    def oldfail(self, code):
+        return run("oldfail", "a.txt", "new.bin", "--dir", str(self.d), "--cmd", f'"{sys.executable}" -c "{code}"')
+
+    def test_killed_run_is_refused_then_restored(self):
+        mark = self.d / "mark"
+        (self.d / "t.py").write_text("import sys, time\nif b'bug' in open('a.txt', 'rb').read():\n"
+                                     "    open('mark', 'w').close()\n    time.sleep(30)\n    sys.exit(1)\n")
+        cmd = [sys.executable, str(ROOT / "scripts/tw.py"), "oldfail", "a.txt", "new.bin", "--dir", str(self.d),
+               "--cmd", f'"{sys.executable}" t.py']
+        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=os.name != "nt")
+        end = time.time() + 30
+        while not mark.exists() and time.time() < end:
+            time.sleep(0.05)
+        tw._kill_tree(p)
+        self.assertEqual(self.both(), [OLD, None])
+        code, out = self.oldfail("pass")
+        self.assertEqual(code, 2)
+        self.assertIn("--restore", out)
+        self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d))[0], 0)
+        self.assertEqual(self.both(), [FIX, NEW])
+        self.assertFalse(undo.folder(self.d).exists())
+
+    def test_a_file_edited_since_is_left_alone(self):
+        self.swapped()
+        self.a.write_bytes(b"my newer edit")
+        code, out = run("oldfail", "--restore", "--dir", str(self.d))
+        self.assertEqual((code, self.both()), (1, [b"my newer edit", NEW]))
+        saved = undo.folder(self.d) / "0.now"
+        self.assertIn(str(saved), out)
+        self.assertEqual(saved.read_bytes(), FIX)
+
+    def test_mtime_and_mode_come_back(self):
+        os.chmod(self.new, 0o755)
+        before = [(p.stat().st_mtime_ns, p.stat().st_mode) for p in (self.a, self.new)]
+        self.swapped()
+        self.assertEqual(undo.put_back(self.d), ([str(self.a), str(self.new)], []))
+        self.assertEqual([(p.stat().st_mtime_ns, p.stat().st_mode) for p in (self.a, self.new)], before)
+
+    def test_a_normal_run_leaves_no_copy_even_when_the_test_rewrites_the_file(self):
+        code, out = self.oldfail("open('a.txt', 'ab').write(b'x')")
+        self.assertIn("NOT PROVEN", out)
+        self.assertEqual(self.both(), [FIX, NEW])
+        self.assertFalse(undo.folder(self.d).exists())
+
+    def test_nothing_is_swapped_when_the_copy_cannot_be_written(self):
+        with mock.patch.object(undo, "_write", side_effect=OSError("disk full")):
+            self.assertEqual(self.oldfail("pass")[0], 2)
+        self.assertEqual(self.both(), [FIX, NEW])
+        self.assertEqual([p.name for p in (self.d / ".git").glob(undo.NAME + "*")], [])
+
+    def test_a_file_that_cannot_be_written_keeps_the_copy(self):
+        self.swapped()
+        with mock.patch.object(Path, "write_bytes", side_effect=PermissionError("locked")):
+            done, left = undo.put_back(self.d, own=True)
+        self.assertEqual((done, len(left)), ([], 2))
+        self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d))[0], 0)
+        self.assertEqual(self.both(), [FIX, NEW])
+
+    def test_usage(self):
+        self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d)), (0, "nothing to put back\n"))
+        for argv in (["--restore", "a.txt"], ["a.txt"], ["--cmd", "x"]):
+            self.assertEqual(run("oldfail", *argv, "--dir", str(self.d))[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
