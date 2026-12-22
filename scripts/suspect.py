@@ -288,8 +288,8 @@ def main(a):
     rows, bad, good = rank(root, found)
     note = "stopped after %g s (--timeout)" % a.timeout if late else "pytest itself ended, exit code %s" % code if never else ""
     if never:
-        note += " in %s, which counts as failing" % ", ".join(
-            t + " (last new line %s)" % " and ".join(found[t]["at"]) if found[t].get("at") else t for t in never[:3])
+        note += " in %s, which count%s as failing" % (", ".join(t + " (last new line %s)" % " and ".join(found[t]["at"]) if found[t].get("at") else t
+                                                                for t in never[:3]), "s" * (len(never) == 1))
     elif late:
         note += (" with %d tests done: the others are missing here" % (bad + good) if left else
                  " although all tests had ended: something they started kept on" if found else " before the first test began")

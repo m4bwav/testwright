@@ -93,11 +93,16 @@ def run(cmd, cwd, timeout, env=None, stays=False):
             pass
         finally:
             if code == "timeout" or not stays:
-                tw._kill_tree(p)
+                if os.name != "nt":
+                    tw._kill_tree(p)        # asks before it kills
                 try:
                     end()
                 except OSError:             # nothing was left
                     pass
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:       # Windows refused the job
+                    tw._kill_tree(p)
             if term:
                 signal.signal(signal.SIGTERM, old)
         out.seek(0)
