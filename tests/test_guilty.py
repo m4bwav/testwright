@@ -161,7 +161,7 @@ class Search(Repo):
             self.history({"app.py": ABSENT}, {"app.py": RIGHT}, {"b.txt": "3"}, {"app.py": WRONG}, {}, parents={3: [1], 4: order})
             self.file("test_app.py", TEST)
             code, got = self.bisect()
-            self.assertEqual((code, self.named(got), self.named(got["before"])), (0, 4, 2))
+            self.assertEqual((code, self.named(got), self.named(got["before"]), got["files"]), (0, 4, 2, ["app.py", "n.txt"]))
 
     def test_a_stretch_that_does_not_run_hides_nothing(self):
         for name, turns, want, more in (("the guilty one lies before it", ((1, RIGHT), (21, WRONG), (25, BROKEN), (36, WRONG)), 21, "HEAD~50"),
@@ -204,7 +204,7 @@ class Search(Repo):
         self.assertRegex(self.bisect(text=True)[1], r"No version that was tried passes\. .* with --good\),\nor the test needs other files .* with --bring\)\.\n")
         self.life((1, WRONG), last=9)
         code, got = self.bisect()
-        self.assertEqual((code, self.named(got), got["before"]), (1, 1, None))
+        self.assertEqual((code, self.named(got), got["before"], got["files"]), (1, 1, None, ["app.py", "n.txt"]))
         self.assertIn("every version that was tried fails like now, back to the first commit", self.bisect(text=True)[1])
         self.git("clone", "-q", "--depth", "4", self.dir.as_uri(), str(self.dir.parent / "shallow"))
         self.dir = self.dir.parent / "shallow"
@@ -243,11 +243,13 @@ class Search(Repo):
 
 class Surroundings(Repo):
     def test_the_checkout_goes_before_an_installed_copy(self):
-        self.history(*({"src/pkg.py": WRONG if i > 5 else RIGHT} for i in range(9)))
-        self.file("test_app.py", TEST.replace("app", "pkg"))
-        with mock.patch.dict(os.environ, PYTHONPATH=str(self.dir / "src")):       # as `pip install -e` does it
-            code, got = self.bisect()
-        self.assertEqual((code, self.named(got)), (0, 7))
+        for source, test in (("src/pkg.py", "test_app.py"), ("pkg.py", "tests/test_app.py")):
+            with self.subTest(source):
+                self.history(*({source: WRONG if i > 5 else RIGHT} for i in range(9)))
+                self.file(test, TEST.replace("app", "pkg"))
+                with mock.patch.dict(os.environ, PYTHONPATH=str((self.dir / source).parent)):       # as `pip install -e` does it
+                    code, got = self.bisect(cmd=test)
+                self.assertEqual((code, self.named(got)), (0, 7))
 
     def test_setup_runs_in_every_checkout_and_may_fail(self):
         self.history(*({"app.txt": WRONG if i > 5 else RIGHT, "make.py": "import sys, shutil\nsys.exit(3)\n" if i == 5 else "import shutil\nshutil.copy('app.txt', 'app.py')\n"} for i in range(12)))
@@ -267,6 +269,9 @@ class Surroundings(Repo):
         self.dir /= "sub"
         code, got = self.bisect(cmd="-m unittest discover tests")
         self.assertEqual((code, self.named(got), got["brought"]), (0, 10, ["sub/tests"]))
+        self.history({}, {}, {}, {"sub/app.py": WRONG}, {})
+        code, got = self.bisect(cmd="-c \"import app; assert app.f(1) == 2\"")
+        self.assertEqual((code, self.named(got), got["before"]["state"], got["before"]["says"]), (1, 4, "cannot be tried", "there is no folder sub"))
 
     def test_a_folder_comes_without_what_git_ignores_and_nothing_from_outside(self):
         self.life((1, RIGHT), (5, WRONG), last=9)
@@ -282,11 +287,15 @@ class Surroundings(Repo):
         self.file("test_app.py", TEST)
         code, got = self.bisect("--match", "^slow$")
         self.assertEqual((code, self.named(got), got["failure"]), (0, 15, "output matches ^slow$"))
+        self.life((1, RIGHT), (4, WRONG), (7, "def f(n):\n    print('slow')\n    return 2\n"), last=9)       # 4 to 6 fail without that message
+        code, got = self.bisect("--match", "^slow$", "--good", "HEAD~8")
+        self.assertEqual((code, self.named(got), got["state"], self.named(got["since"])), (1, 4, "fails in another way", 7))
         self.assertIn("does not print", self.bisect("--match", "nothing")[1])
 
     def test_a_commit_that_only_brings_the_test(self):
         self.history({"app.py": WRONG}, {}, {})
         self.file("tests/test_app.py", "import sys\nsys.path.insert(0, '.')\n" + TEST)
+        self.file("tests/data/x.json", "{}")
         self.git("add", "tests")
         self.git("commit", "-q", "-m", "c4")
         run = "-c \"import os, sys; os.path.exists('tests') and exec(open(os.path.join('tests', 'test' + '_app.py')).read())\""      # names no file
@@ -339,7 +348,7 @@ class Surroundings(Repo):
         hook.chmod(0o755)
         self.assertEqual(self.bisect()[0], 0)
         self.assertFalse((self.dir.parent / "hook.txt").exists())
-        for args, why in ((("--timeout", 0), "--timeout"), (("--bring", "nosuch.py"), "nosuch.py"), (("--match", "("), "")):
+        for args, why in ((("--timeout", 0), "--timeout"), (("--timeout", "1e300"), "--timeout"), (("--bring", "nosuch.py"), "nosuch.py"), (("--match", "("), "")):
             code, err = self.bisect(*args)
             self.assertEqual(code, 2)
             self.assertIn(why, err)

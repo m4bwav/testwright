@@ -65,3 +65,13 @@ The held-out packages were searched after the method was fixed: 179 bugs of eigh
 ## Installed packages
 
 After `pip install -e .` the tests of a temporary worktree import the package from the user's own folder. Tried with setuptools, hatchling and a package without a src folder. With the checkout in front in PYTHONPATH `bisect` names the right one of 30 commits in 8 runs. Without that line it named the first commit and said that it is not sure. Also right: `node --test` with a linked node_modules (without it: not sure, and the missing module is shown) and a .NET xUnit project (6 runs).
+
+## The tests of the tool
+
+59 mistakes were put by hand into `scripts/guilty.py` and the two places of `scripts/shrink.py` that it uses, one at a time. The tests catch all of them. The first run, with 61, let 8 live:
+
+- Two were guards that never apply. They are gone.
+- One removed `--first-parent` from `git diff-tree -m`, and nothing changed. So the option had never worked: for a merge the report listed the files of both sides, some of them twice. Now it lists what the merge brought in.
+- Five had no check yet and have one now.
+
+The same tests on Linux found another fault: a stack trace of Node.js names files as `file:///...`, and there the start of it stayed behind, so a failure on another line of the test counted as the same one.
