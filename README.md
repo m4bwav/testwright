@@ -42,6 +42,7 @@ python scripts/tw.py lint tests/
 python scripts/tw.py model flow.json --mermaid flow.mmd
 python scripts/tw.py crap src --coverage coverage.json
 python scripts/tw.py dupes src
+python scripts/tw.py invented src
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.
