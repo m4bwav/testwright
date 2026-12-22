@@ -36,9 +36,11 @@ Commands:
                                 run a fast solution against a trusted slow one on generated inputs,
                                 smallest sizes first; checkers tokens, exact, lines, icase, unordered,
                                 real:EPS; exit 1 with the first counterexample, 0 all agree
-  shrink FILE --cmd "python app.py {}" | shrink --diff GOOD [BAD] --cmd CMD [--match RE] [--setup CMD]
+  shrink FILE --cmd "python app.py {}" | shrink --diff GOOD [BAD] --cmd CMD [--setup CMD] [--keep PATH...]
                                 the smallest version of a failing input, or the hunks between two versions
-                                that are enough to break GOOD, that still fail the same way
+                                that are enough to break GOOD, that still fail the same way ([--match RE])
+  suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--json]
+                                the functions that failing pytest tests run and passing ones mostly do not
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
@@ -61,7 +63,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 # harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
-# harvestwright: why-programs-fail-a-guide-to Zeller, Why Programs Fail (2nd ed.), chapters 5, 13 and 16 tier - 2026-12-22 (plan reads fixes from git, in history.py; shrink, in shrink.py)
+# harvestwright: why-programs-fail-a-guide-to Zeller, Why Programs Fail (2nd ed.), chapters 5, 11, 13 and 16 tier - 2026-12-22 (plan reads fixes from git, in history.py; shrink.py; suspect.py)
 import argparse
 import ast
 import json
@@ -1081,9 +1083,11 @@ def main(argv=None):
     p.add_argument("--save"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("shrink"); p.add_argument("file", nargs="?"); p.add_argument("--cmd", dest="test_cmd", required=True)
     p.add_argument("--diff", nargs="+", metavar="REF"); p.add_argument("--match"); p.add_argument("--out")
-    p.add_argument("--unit", choices=["auto", "json", "text"], default="auto"); p.add_argument("--setup")
+    p.add_argument("--unit", choices=["auto", "json", "text"], default="auto"); p.add_argument("--setup"); p.add_argument("--keep", nargs="+", default=[])
     p.add_argument("--max-runs", type=int); p.add_argument("--timeout", type=float); p.add_argument("--dir", default=".")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
+    p.add_argument("--top", type=int, default=8); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
     p.add_argument("--cap", type=int, default=400); p.add_argument("--share", type=float, default=50.0)
     p.add_argument("--top", type=int, default=5); p.add_argument("--json", action="store_true")
@@ -1136,6 +1140,9 @@ def main(argv=None):
         if a.cmd == "shrink":
             import shrink
             return shrink.main(a)
+        if a.cmd == "suspect":
+            import suspect
+            return suspect.main(a)
         if a.cmd == "weight":
             import weight
             return weight.run(a.dir, a.base, a.cap, a.share, a.top, a.json)

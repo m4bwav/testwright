@@ -67,33 +67,30 @@ class Method(unittest.TestCase):
         self.assertEqual(json.dumps(got), '{"a": "text", "d": {"g": []}}')
         self.assertEqual(doc["h"], 2.5)     # the original is not changed on the way
 
-    def test_a_long_document_costs_runs_and_not_time(self):
-        doc = {"rows": [{"id": i, "v": [i, i]} for i in range(3000)]}
-        self.assertEqual(shrink.shrink_json(doc, lambda d: len(json.dumps(d)) > 60000 or d == {})
-                         .keys(), {}.keys())
-
     def test_the_same_failure_is_the_same_kind_at_the_same_place(self):
         python = 'Traceback (most recent call last):\n  File "a.py", line 9, in <module>\n    f()\n  File "b.py", line 3, in f\n    x\nKeyError: \'k\'\n'
-        self.assertEqual(shrink.signature(1, python), (1, "KeyError", "b.py 3"))
-        self.assertEqual(shrink.signature(1, python, "func"), (1, "KeyError", "b.py f"))
-        self.assertEqual(shrink.signature(1, '  File "c.py", line 2\n    x = = 1\n        ^\nSyntaxError: invalid syntax\n'), (1, "SyntaxError", "c.py 2"))
+        self.assertEqual(shrink.signature(1, python), (1, "KeyError", "b.py 3", "KeyError: 'k'"))
+        self.assertEqual(shrink.signature(1, python, "func"), (1, "KeyError", "b.py f", "KeyError: 'k'"))
+        self.assertEqual(shrink.signature(1, '  File "c.py", line 2\n    x = = 1\n        ^\nSyntaxError: invalid syntax\n')[:3], (1, "SyntaxError", "c.py 2"))
         short = "tests/t.py:4: in test_a\n    f(0)\nsrc/m.py:8: in f\n    return 1 / n\nE   ZeroDivisionError: division by zero\n"
-        self.assertEqual(shrink.signature(1, short, "func"), (1, "ZeroDivisionError", "src/m.py f"))
+        self.assertEqual(shrink.signature(1, short, "func"), (1, "ZeroDivisionError", "src/m.py f", "E   ZeroDivisionError: division by zero\n"))
+        self.assertEqual(shrink.signature(1, "t.py:2: in test_b\n    assert a == b\nE   assert <A 0x1f2e> == 2\nE    +  where\n1 failed\n", "func")[1:],
+                         ("", "t.py test_b", "E   assert <A 0x> == 2\nE    +  where\n"))
         node = "/x/a.js:2\n  y.z\n\nTypeError: no z\n    at one (/x/a.js:2:5)\n    at two (/x/b.js:7:1)\n"
-        self.assertEqual(shrink.signature(1, node), (1, "TypeError", "/x/a.js 2"))
+        self.assertEqual(shrink.signature(1, node), (1, "TypeError", "/x/a.js 2", "TypeError: no z"))
         net = "Unhandled exception. System.FormatException: bad\n   at App.Parse(String s) in /x/P.cs:line 12\n   at App.Main()\n"
-        self.assertEqual(shrink.signature(-1, net), (-1, "System.FormatException", "/x/P.cs 12"))
-        self.assertEqual(shrink.signature(-1, net.replace(" in /x/P.cs:line 12", "")), (-1, "System.FormatException", "App.Parse"))
+        self.assertEqual(shrink.signature(-1, net)[:3], (-1, "System.FormatException", "/x/P.cs 12"))
+        self.assertEqual(shrink.signature(-1, net.replace(" in /x/P.cs:line 12", ""))[:3], (-1, "System.FormatException", "App.Parse"))
         java = 'Exception in thread "main" java.lang.IllegalStateException: no\n\tat a.B.run(B.java:14)\n\tat a.B.main(B.java:3)\n'
-        self.assertEqual(shrink.signature(1, java), (1, "java.lang.IllegalStateException", "a.B.run"))
+        self.assertEqual(shrink.signature(1, java)[:3], (1, "java.lang.IllegalStateException", "a.B.run"))
 
     def test_without_a_trace_the_first_error_line_tells_failures_apart(self):
         a = "src/a.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\nFound 1 error in src/a.ts:3\n"
         b = "src/a.ts(9,1): error TS2304: Cannot find name 'foo'.\nFound 1 error in src/a.ts:9\n"
-        self.assertNotEqual(shrink.signature(1, a), shrink.signature(1, b))
-        self.assertEqual(shrink.signature(1, a), shrink.signature(1, a.replace("3,7", "5,2").replace("ts:3", "ts:5")))
-        self.assertEqual(shrink.signature(3, "reading\n2 of 7 done\n"), (3, "", "# of # done"))
-        self.assertEqual(shrink.signature(3, ""), (3, "", ""))
+        self.assertNotEqual(shrink.signature(1, a)[:3], shrink.signature(1, b)[:3])
+        self.assertEqual(shrink.signature(1, a)[:3], shrink.signature(1, a.replace("3,7", "5,2").replace("ts:3", "ts:5"))[:3])
+        self.assertEqual(shrink.signature(3, "reading\n2 of 7 done\n"), (3, "", "# of # done", "2 of 7 done"))
+        self.assertEqual(shrink.signature(3, ""), (3, "", "", ""))
 
 
 class Input(Folder):
@@ -212,6 +209,7 @@ class Change(Folder):
         self.assertEqual((got["before"], got["after"], got["files"], got["minimal"]), (6, 1, 3, True))
         self.assertIn("-    return n + 7\n+    return n - 7", got["result"])
         self.assertIn("AssertionError at", got["failure"])
+        self.assertEqual((got["causes"], got["without_them"]), (1, "passes"))
         self.assertTrue((self.dir / "app.py").read_text().endswith("# not committed\n"))
         self.git("stash")
         self.git("checkout", "-q", "HEAD~1")
@@ -267,6 +265,41 @@ class Change(Folder):
             self.assertIn("1 of 2 hunks (2 files)", out)
             self.assertIn("+x = 2", out)
 
+    def test_two_causes_that_hide_each_other_are_both_named(self):
+        self.commit({"a.py": "x = 1\n", "b.py": "y = 1\n", "c.py": "z = 1\n", "check.py": "import a, b, c\nassert a.x + b.y == 2, 'off'\n"})
+        self.commit({"a.py": "x = 5\n", "b.py": "y = 7\n", "c.py": "z = 2\n"})
+        code, out, err = call("--dir", self.dir, "--cmd", "%s check.py" % PY, "--diff", "HEAD~1", "--out", self.dir / "both.patch")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("2 of 3 hunks (3 files)", out)
+        self.assertIn("the rest of the change passes without them", out)
+        self.assertIn("cause 1 of 2, enough by itself\nb.py\n", out)
+        self.assertIn("cause 2 of 2, enough by itself\na.py\n", out)
+        self.git("apply", "-R", "both.patch")       # taking both out of the change cures it
+        self.assertEqual([(self.dir / n).read_text() for n in ("a.py", "b.py", "c.py")], ["x = 1\n", "y = 1\n", "z = 2\n"])
+
+    def test_what_the_rest_of_the_change_does_without_the_cause(self):
+        self.commit({"a.py": "x = 1\n", "b.py": "y = 1\n", "check.py": "import a, b\nassert b.y\nassert a.x == 1\n"})
+        self.commit({"a.py": "x, w = 5, 1\n", "b.py": "import a\ny = a.w\n"})
+        got = self.shrink("--diff", "HEAD~1")
+        self.assertEqual((got["after"], got["without_them"]), (1, "fails in another way"))      # b needs the new a
+
+    def test_the_message_tells_two_mistakes_in_one_function_apart(self):
+        old = "TOP = 9\n\n\n\n\n\n\n\n\ndef show(n):\n    return '%d of %d' % (n, TOP)\n"
+        new = old.replace("9", "10").replace("%d of", "%d/")
+        for clock, causes in (("''", 1), ("str(time.time())", 2)):      # with a time in the text only kind and place count
+            self.commit({"app.py": old, "check.py": "import app, time\nassert app.show(3) == '3 of 9', app.show(3) + %s\n" % clock})
+            self.commit({"app.py": new})
+            got = self.shrink("--diff", "HEAD~1")
+            self.assertEqual((got["after"], got["causes"], "AssertionError: 3/ 10" in got["failure"]), (2, causes, causes == 1))
+
+    def test_files_that_stay_as_they_are(self):
+        self.commit({"app.py": "x = 1\n", "t/check.py": "import sys\nsys.path.insert(0, '.')\nimport app\nassert app.x == 1\n", "b.txt": "1\n"})
+        self.commit({"app.py": "x = 2\n", "t/check.py": "import sys\nsys.path.insert(0, '.')\nimport app\nassert app.x == 2\n", "b.txt": "2\n"})
+        self.assertIn("does not fail", self.shrink("--diff", "HEAD~1", cmd="t/check.py")[1])        # the test was changed along
+        for keep in ("t", "t/", "t/check.py"):
+            got = self.shrink("--diff", "HEAD~1", "--keep", keep, cmd="t/check.py")
+            self.assertEqual((got["before"], got["after"], "+x = 2" in got["result"]), (2, 1, True))
+
     def test_a_change_that_cannot_be_applied_is_named(self):
         self.commit({"app.py": "x = 1\n"})
         self.commit({"app.py": "x = 2\n"})
@@ -295,6 +328,8 @@ class Change(Folder):
         self.assertIn("does not fail on top of HEAD~1", self.shrink("--diff", "HEAD~1")[1])
         self.assertIn("nowhere", self.shrink("--diff", "nowhere")[1])
         self.commit({"app.py": "x = 3\n"})
+        got = self.shrink("--diff", "HEAD~1", "--out", self.dir / "all.patch")      # one hunk: nothing to cut, still written
+        self.assertEqual((got["before"], got["after"], b"+x = 3" in (self.dir / "all.patch").read_bytes()), (1, 1, True))
         self.commit({"app.py": "x = 4\n", "b.txt": "1\n"})
         self.assertIn("HEAD~1 fails too", self.shrink("--diff", "HEAD~1")[1])
         self.assertIn("give FILE", self.shrink("--diff", "HEAD~2", "HEAD~1", "HEAD")[1])

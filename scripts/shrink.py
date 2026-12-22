@@ -7,7 +7,8 @@ characters; a change is cut by file, then by hunk, on top of the last good versi
 
 Cutting often breaks the program in some new way. A run therefore counts only when it fails like the
 original: same exit code, same kind of error at the same place (or --match RE in the output). The place is
-the line of code for an input. For a change, whose lines move, it is the function.
+the line of code for an input. A change moves lines and leaves the input alone, so there it is the function,
+and the message counts too when it is the same on every run.
 """
 import json
 import os
@@ -28,6 +29,7 @@ LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>
 FIRST = [re.compile(r"^\s+at (?:(?P<func>.+?) \()?(?P<file>\S.*?):(?P<line>\d+):\d+\)?\s*$", re.M),
          re.compile(r"^\s+at (?P<func>.+?)\(.*?\)(?: in (?P<file>.+?):line (?P<line>\d+))?\s*$", re.M)]
 SAYS = re.compile(r"\b(error|fatal|panic(ked)?)\b", re.I)
+PYTEST = re.compile(r"(?:^E(?: .*)?$\n?)+", re.M)
 
 
 class Limit(Exception):
@@ -35,18 +37,21 @@ class Limit(Exception):
 
 
 def signature(code, out, by="line"):
-    """What two runs must share to be the same failure: exit code, kind of error, place it came from. Without a
-    stack trace the first line that says "error" stands for both, else the last line."""
+    """What two runs must share to be the same failure: exit code, kind of error, place it came from, message.
+    Without a stack trace the first line that says "error" stands for all, else the last line."""
     if code == "timeout":
-        return code, "", ""
+        return code, "", "", ""
     for end, patterns in ((-1, LAST), (0, FIRST)):
         for p in patterns:
             places = list(p.finditer(out))
             if places:
-                kinds, at = KIND.findall(out), places[end]
-                return code, kinds[end] if kinds else "", " ".join(x for x in (at["file"], at[by] or at["func"]) if x)
+                kinds, at = list(KIND.finditer(out)), places[end]
+                said = PYTEST.findall(out)[-1:] or [out[k.start(1):].split("\n", 1)[0] for k in kinds[end:][:1]] or [""]
+                return (code, kinds[end][1] if kinds else "", " ".join(x for x in (at["file"], at[by] or at["func"]) if x),
+                        re.sub(r"\b0x[0-9a-fA-F]+", "0x", said[0]))
     lines = [x.strip() for x in out.splitlines() if x.strip()] or [""]
-    return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", next((x for x in lines if SAYS.search(x)), lines[-1]))
+    said = next((x for x in lines if SAYS.search(x)), lines[-1])
+    return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", said), said
 
 
 def run(cmd, cwd, timeout):
@@ -67,19 +72,21 @@ class Probe:
 
     def __init__(self, attempt, match, max_runs, timeout, by="line", keep=None):
         self.attempt, self.match, self.max_runs, self.timeout = attempt, match and re.compile(match, re.M), max_runs, timeout
-        self.by, self.keep = by, keep or (lambda candidate: None)
+        self.by, self.parts, self.keep = by, 4 if by == "func" else 3, keep or (lambda candidate: None)
         self.runs, self.other, self.slowest, self.seen, self.want, self.best = 0, 0, 0, {}, None, None
 
     def outcome(self, candidate):
-        """The failure, or None when there is none"""
+        """The failure, None when there is none, False when the candidate could not be tried"""
         self.runs += 1
         t = time.monotonic()
         out, code = self.attempt(candidate, self.timeout)
         self.slowest = max(self.slowest, time.monotonic() - t)
-        if self.match:
+        if code is None:
+            got = False
+        elif self.match:
             got = "output matches " + self.match.pattern if self.match.search(out) else None
         else:
-            got = signature(code, out, self.by) if code != 0 else None
+            got = signature(code, out, self.by)[:self.parts] if code != 0 else None
         self.seen[hash(candidate)] = got
         return got
 
@@ -87,7 +94,11 @@ class Probe:
         self.want, self.best = self.outcome(candidate), candidate
         if self.want is None:
             return False
-        if self.outcome(candidate) != self.want:
+        again = self.outcome(candidate)
+        if self.parts == 4 and again and again != self.want and again[:3] == self.want[:3]:     # a time or a temp name in the message
+            self.parts, self.want = 3, again[:3]
+            again = self.seen[hash(candidate)] = self.want
+        if again != self.want:
             raise ValueError("the failure changes from run to run: make it repeatable first (seed, clock, order), or pass --match")
         if self.want[0] != "timeout":       # a cut that makes the program hang should not cost the whole --timeout
             self.timeout = min(self.timeout, max(10, 10 * self.slowest))
@@ -97,7 +108,7 @@ class Probe:
         if hash(candidate) not in self.seen:
             if self.runs >= self.max_runs:
                 raise Limit
-            self.other += self.outcome(candidate) not in (None, self.want)
+            self.other += self.outcome(candidate) not in (None, False, self.want)
         if self.seen[hash(candidate)] != self.want:
             return False
         self.best = candidate
@@ -105,8 +116,9 @@ class Probe:
         return True
 
     def report(self, minimal):
-        want = self.want if isinstance(self.want, str) else ", ".join(
-            x for x in ("no end within --timeout" if self.want[0] == "timeout" else "exit %s" % self.want[0], " at ".join(filter(None, self.want[1:]))) if x)
+        want = self.want if isinstance(self.want, str) else ", ".join(x for x in (
+            "no end within --timeout" if self.want[0] == "timeout" else "exit %s" % self.want[0], " at ".join(filter(None, self.want[1:3])),
+            "".join(self.want[3:]).split("\n")[0][:200]) if x)
         return {"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": want}
 
 
@@ -258,8 +270,9 @@ def patch(parts):
     return text.encode("latin-1")
 
 
-def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None):
-    """([(file, header, hunk)] that are enough to break `good`, report)"""
+def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None, still=()):
+    """([[(file, header, hunk)]], report): each list alone is enough to break `good`, and none of its hunks can go.
+    Files in `still` stay as they are in `good`."""
     tmp = tempfile.mkdtemp(prefix="shrink-")
     tree, top = str(Path(tmp) / "tree"), None
 
@@ -280,15 +293,15 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
         if not parts:
             raise ValueError("no difference between %s and %s" % (good, bad or "the working files"))
         must(top, "worktree", "add", "--detach", "-q", tree, good)
-        where, made = str(Path(tree) / prefix), []
+        where, made, mine = str(Path(tree) / prefix), [], [("", (prefix + s).replace("\\", "/").rstrip("/")) for s in still]
         if setup:
             out, code = run(setup, where, timeout)
             if code != 0:
                 raise ValueError("the setup command failed: " + out.strip()[-300:])
             must(tree, "add", "-u")     # what the setup changed or made is part of the good version, and not to blame
-            mine = [(x[:2], x[3:]) for x in must(tree, "status", "--porcelain", "-z", "--no-renames").decode("utf-8", "replace").split("\0") if x]
+            mine += [(x[:2], x[3:].rstrip("/")) for x in must(tree, "status", "--porcelain", "-z", "--no-renames").decode("utf-8", "replace").split("\0") if x]
             made = [n for how, n in mine if how == "??"]
-            parts = [p for p in parts if not any(p[0] == n or n[-1] == "/" and p[0].startswith(n) for _, n in mine)]
+        parts = [p for p in parts if not any((p[0] + "/").startswith(n + "/") for _, n in mine)]
         added = [Path(tree) / n for n, head, _ in parts if "\nnew file mode" in head]
 
         def attempt(ks, limit):
@@ -299,20 +312,26 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
             code, _, err = git(tree, "apply", "--whitespace=nowarn", "-", data=patch([parts[k] for k in ks])) if ks else (0, "", "")
             if code and len(ks) == len(parts):
                 raise ValueError("the whole change cannot be applied on %s: %s" % (good, err))
-            return ("", 0) if code else run(cmd, where, limit)      # not applied is no answer: these pieces stay together
+            return ("", None) if code else run(cmd, where, limit)
         probe, full = Probe(attempt, match, max_runs, timeout, "func", keep and (lambda ks: keep(patch([parts[k] for k in ks])))), True
         if probe.outcome(()) is not None:
             raise ValueError("%s fails too: the change is not to blame, or the worktree lacks files that git ignores (--setup)" % good)
         every = tuple(range(len(parts)))
         if not probe.start(every):
             raise ValueError("the change does not fail on top of %s (untracked files are left out: git add them first)" % good)
-        files = list(dict.fromkeys(parts[k][0] for k in every))
+        causes, rest = [], every
         try:
-            ddmin(files, lambda fs: probe(tuple(k for k in every if parts[k][0] in fs)))
-            ddmin(probe.best, probe)
+            while probe(rest):      # what is left can hold a second cause that the first one hid
+                files = list(dict.fromkeys(parts[k][0] for k in rest))
+                ddmin(files, lambda fs: probe(tuple(k for k in rest if parts[k][0] in fs)))
+                causes.append(ddmin(probe.best, probe))
+                rest = tuple(k for k in rest if k not in causes[-1])
         except Limit:
             full = False
-        return [parts[k] for k in probe.best], dict(probe.report(full), before=len(parts), after=len(probe.best), files=len(files), unit="hunk")
+            causes += [probe.best] * (not causes or probe.best not in (causes[-1], rest))
+        left = {None: "passes", False: "cannot be applied"}.get(probe.seen.get(hash(rest)), "fails in another way") if full else ""
+        return [[parts[k] for k in c] for c in causes], dict(probe.report(full), before=len(parts), after=len(set(sum(causes, ()))), causes=len(causes),
+                                                             files=len({p[0] for p in parts}), without_them=left, unit="hunk")
     finally:
         if top:
             git(top, "worktree", "remove", "--force", tree)
@@ -331,8 +350,11 @@ def main(a):
         out = Path(a.out) if a.out else None
         if a.diff and not a.file and len(a.diff) < 3:
             got, rep = shrink_diff(a.dir, a.diff[0], a.diff[1] if len(a.diff) > 1 else None, a.test_cmd, a.match, a.setup,
-                                   a.max_runs or 200, a.timeout or 600, out and out.write_bytes)
-            body = _short("".join("%s\n%s" % (n, h.encode("latin-1").decode("utf-8", "replace")) for n, _, h in got))
+                                   a.max_runs or 200, a.timeout or 600, out and out.write_bytes, a.keep)
+            if out:
+                out.write_bytes(patch(sorted(sum(got, []), key=lambda p: p[1])))
+            body = _short("".join(("cause %d of %d, enough by itself\n" % (i, len(got)) if len(got) > 1 else "") + "".join(
+                "%s\n%s" % (n, h.encode("latin-1").decode("utf-8", "replace")) for n, _, h in c) for i, c in enumerate(got, 1)))
             size = "%d of %d hunks (%d files)" % (rep["after"], rep["before"], rep["files"])
         elif a.file and not a.diff and "{}" in a.test_cmd:
             out = out or Path(Path(a.file).stem + ".shrunk" + Path(a.file).suffix)
@@ -353,6 +375,8 @@ def main(a):
     print("%s in %d runs, %s%s" % (size, rep["runs"], "no single %s can go" % rep["unit"] if rep["minimal"] else
                                    "stopped at --max-runs: more could go", ": %s" % out if out else ""))
     print("the failure held on to: %s" % rep["failure"])
+    if rep.get("without_them"):
+        print("the rest of the change %s without them" % rep["without_them"])
     if rep["other_failures"]:
         print("%d smaller versions failed in another way and were not taken" % rep["other_failures"])
     print(body)
