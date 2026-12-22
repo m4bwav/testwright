@@ -32,9 +32,8 @@ def variants(table):
             yield f"{a['name']}: without setting {var}", t
 
 
-def small(v):
-    """Values worth walking on from outside vars; repeated multiplying would otherwise never end."""
-    return abs(v) <= 10 ** 6 if isinstance(v, (int, float)) else v is None or len(v) <= 100
+def size(v):
+    return abs(v) if isinstance(v, (int, float)) else 0 if v is None else len(v)
 
 
 def walk(table, expr, limit):
@@ -46,6 +45,9 @@ def walk(table, expr, limit):
     rules = [expr(r["holds"], names) for r in table.get("rules", [])]
     final = expr(table.get("final", False), names)
     seen, steps, broken, done = set(), set(), set(), True
+    # Outside vars, stop at values far larger than the table's own; repeated multiplying would never end.
+    top = {n: 1000 * max([1000 if isinstance(d, (int, float)) else 1 for d in dom] + [size(d) for d in dom])
+           for n, dom in table["vars"].items()}
     inside, outside, counts = deque(), deque(), {True: 0, False: 0}
 
     def visit(s):
@@ -65,7 +67,7 @@ def walk(table, expr, limit):
         if counts[ok] < (limit if ok else BEYOND):
             counts[ok] += 1
             seen.add(k)
-            if ok or all(small(v) for v in s.values()):
+            if ok or all(size(s[n]) <= top[n] for n in names):
                 (inside if ok else outside).append((k, s))
         elif ok:
             done = False
@@ -77,15 +79,18 @@ def walk(table, expr, limit):
         ok = bool(inside)
         k, s = (inside or outside).popleft()
         enabled = False
-        try:
-            for i, (guard, effects) in enumerate(acts):
+        for i, (guard, effects) in enumerate(acts):
+            try:  # an action that cannot be computed here must not hide the ones after it
                 if guard(s):
                     enabled = True
                     steps.add((k, i, visit({**s, **{v: f(s) for v, f in effects}})))
+            except FAULTS:
+                enabled, done = True, done and not ok
+        try:
             if ok and not enabled and not final(s):
                 broken.add(DEADLOCK)
         except FAULTS:
-            done = done and not ok
+            done = False
     return seen, steps, broken, done
 
 

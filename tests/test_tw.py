@@ -382,6 +382,23 @@ class Model(unittest.TestCase):
         self.assertEqual(rep["never_broken"], ["r (rule 2)", "values stay in vars (rule 3)"])
         self.assertEqual((rep["caught_by"]["r (rule 1)"], rep["caught_by"]["values stay in vars"]), (1, 1))
 
+    def test_mutants_go_on_past_a_fault_and_large_values(self):
+        crash = {"vars": {"n": [0], "each": [6], "hurt": [False, True]}, "init": {"n": 0, "each": 6, "hurt": False},
+                 "actions": [{"name": "share", "set": {"each": "6 // (n + 1)"}},   # divides by zero at n = -1
+                             {"name": "take", "when": "n > 0", "set": {"n": "n - 1"}},
+                             {"name": "record", "set": {"hurt": "n < 0"}}], "rules": [{"name": "not hurt", "holds": "not hurt"}]}
+        self.assertEqual(self.mutants(crash)["never_broken"], [])
+        rich = {"vars": {"n": [0, 1000000], "r": [False, True]}, "init": {"n": 0, "r": False},
+                "actions": [{"name": "earn", "when": "n < 1000000", "set": {"n": "n + 1000000"}},
+                            {"name": "rec", "set": {"r": "n > 1000000"}}], "rules": [{"name": "not r", "holds": "not r"}]}
+        self.assertEqual(self.mutants(rich)["never_broken"], [])
+
+    def test_view_label_may_be_a_list(self):
+        t = {"vars": {"n": [0, 1]}, "init": {"n": 0}, "actions": [{"name": "x", "when": "n == 0", "set": {"n": 1}}],
+             "final": "n == 1", "view": {"labels": {"x": ["go", "on"]}}}
+        code, out = run("model", self.write(t), "--json")
+        self.assertEqual((code, json.loads(out)["arrows"]), (0, [["n=0", ["go", "on"], "n=1"]]))
+
     def test_isolated_python_runs_the_cli(self):
         # python -I leaves the script's folder off sys.path; only a command with its own module may need it.
         for args in (["--help"], ["model", str(FX / "model_cellcycle.json"), "--json"]):
