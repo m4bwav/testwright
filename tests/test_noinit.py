@@ -25,6 +25,7 @@ class Flagged(unittest.TestCase):
     def test_state_set_by_hand(self):
         for made in ("S.__new__(S)", "object.__new__(S)", "app.S.__new__(app.S)"):
             for state in ("s.db = 1", "setattr(s, 'db', 1)", "object.__setattr__(s, 'db', 1)",
+                          "monkeypatch.setattr(s, 'db', 1)",
                           "s.__dict__.update(db=1)"):
                 self.assertEqual(in_test(f"s = {made}", state, "assert s.total() == 2"), [2], (made, state))
 

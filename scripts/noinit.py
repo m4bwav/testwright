@@ -51,7 +51,7 @@ def _used(nodes, name):
             on_it, first = _is(n.func.value, name), bool(n.args) and _is(n.args[0], name)
             if n.func.attr in REAL_INIT and (on_it or first):
                 return "init"
-            state |= first and n.func.attr == "__setattr__"
+            state |= first and n.func.attr in ("__setattr__", "setattr")  # object's, or monkeypatch's
             state |= n.func.attr == "update" and _is(n.func.value, name + ".__dict__")
         elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr":
             state |= bool(n.args) and _is(n.args[0], name)
