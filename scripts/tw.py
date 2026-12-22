@@ -38,7 +38,8 @@ Commands:
                                 real:EPS; exit 1 with the first counterexample, 0 all agree
   shrink FILE --cmd "python app.py {}" | shrink --diff GOOD [BAD] --cmd CMD [--setup CMD] [--keep PATH...]
                                 the smallest version of a failing input, or the hunks between two versions
-                                that are enough to break GOOD, that still fail the same way ([--match RE])
+                                that are enough to break GOOD, that still fail the same way ([--match RE]);
+                                runs the command up to 1,000 times, 200 for a change ([--max-runs N])
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
