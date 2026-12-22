@@ -44,8 +44,9 @@ Commands:
                                 the smallest version of a failing input, or the hunks between two versions
                                 that are enough to break GOOD, that still fail the same way ([--match RE]);
                                 runs the command up to 1,000 times, 200 for a change ([--max-runs N])
-  suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--json]
-                                the functions that failing pytest tests run and passing ones mostly do not
+  suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
+                                the functions that failing pytest tests run and passing ones mostly do not;
+                                a test that has not ended after --timeout seconds is ended and has failed
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
@@ -1107,7 +1108,7 @@ def main(argv=None):
     p.add_argument("--max-runs", type=int); p.add_argument("--timeout", type=float); p.add_argument("--dir", default=".")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
-    p.add_argument("--top", type=int, default=8); p.add_argument("--json", action="store_true")
+    p.add_argument("--top", type=int, default=8); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
     p.add_argument("--cap", type=int, default=400); p.add_argument("--share", type=float, default=50.0)
     p.add_argument("--top", type=int, default=5); p.add_argument("--json", action="store_true")

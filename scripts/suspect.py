@@ -5,17 +5,22 @@ Every test runs once with its lines recorded. A line is suspect when failing tes
 mostly do not (Ochiai: failing here / sqrt(all failing * all here)), and a function is as suspect as its worst
 line. Nothing has to be installed next to pytest: a copy of this file is the plugin that records the lines, and
 a `sitecustomize` next to it records the Python scripts that a test starts.
+
+A test that never ends has failed too. At --timeout everything is ended from outside, so what a process has seen
+is on the disk at any moment, and that test counts with the lines it had run by then.
 """
 import ast
 import atexit
 import json
+import mmap
 import os
 import re
 import shutil
-import subprocess
+import struct
 import sys
 import tempfile
 import threading
+import time
 import warnings
 from pathlib import Path
 
@@ -23,6 +28,7 @@ NAME, ENV = "testwright_suspect", "TESTWRIGHT_SUSPECT"
 # [root, folder for the results, PYTEST_ADDOPTS of the user] in the processes that record. Read now: a test may empty the environment.
 SETUP = json.loads(os.environ.get(ENV) or "null")
 NOT_OURS = re.compile(r"(^|[/\\])(site-packages|dist-packages|node_modules|\.?venv|\.tox|\.nox|\.git)[/\\]")
+PAIR, ROOM = struct.Struct("II"), 1 << 20       # the number of a file and of a line in it; bytes for the lines of one test
 FEW = 5         # with so few passing tests to compare with, the function was among the first three in 6 of 23 bugs
 # Python runs this first in every process that a test starts, then the sitecustomize that it hides, if there is one.
 SITE = """import importlib.machinery, importlib.util, os, sys
@@ -36,11 +42,41 @@ if spec:
 """ % (NAME, NAME)
 
 
+class Log:
+    """What a process has seen, on the disk at once: a line of JSON for each thing that happened, and the lines of the
+    running test in a mapped file (a write for each would take twenty times as long)."""
+
+    def __init__(self):
+        fd, self.name = tempfile.mkstemp(".json", "lines-", SETUP[1])
+        self.rows, self.at = open(fd, "w", encoding="utf-8"), 0
+        with open(self.name + ".now", "w+b") as f:
+            f.truncate(ROOM)
+            self.now = mmap.mmap(f.fileno(), ROOM)
+
+    def row(self, *what):
+        self.rows.write(json.dumps(what) + "\n")
+        self.rows.flush()
+
+    def line(self, file, number):
+        if self.at < ROOM:
+            PAIR.pack_into(self.now, self.at, file, number)
+            self.at += PAIR.size
+
+    def clear(self):
+        self.now[:self.at] = bytes(self.at)
+        self.at = 0
+
+    def close(self):
+        self.rows.close()
+        self.now.close()
+        os.remove(self.name + ".now")
+
+
 class Lines:
     """The lines of files under root that run between two calls of take()"""
 
     def __init__(self, root):
-        self.root, self.seen, self.known = os.path.realpath(root) + os.sep, set(), {}
+        self.root, self.seen, self.known, self.number, self.log = os.path.realpath(root) + os.sep, set(), {}, {}, Log()
         mon = getattr(sys, "monitoring", None)
         free = [i for i in (4, 3) if mon and not mon.get_tool(i)]
         if free and not os.environ.get(ENV + "_SETTRACE"):
@@ -56,69 +92,81 @@ class Lines:
             path = os.path.realpath(name)
             inside = name[:1] != "<" and os.path.normcase(path).startswith(os.path.normcase(self.root))
             self.known[name] = path[len(self.root):].replace(os.sep, "/") if inside and not NOT_OURS.search(path[len(self.root) - 1:]) else ""
+            if self.known[name]:
+                self.number[name] = len(self.number)
+                self.log.row("file", self.known[name])
         return self.known[name]
+
+    def add(self, spot):
+        self.seen.add(spot)
+        self.log.line(self.number[spot[0]], spot[1])
 
     def line(self, code, number):
         if self.ours(code.co_filename):
-            self.seen.add((code.co_filename, number))
+            self.add((code.co_filename, number))
         return sys.monitoring.DISABLE       # once per test is enough
 
     def trace(self, frame, event, arg):
         if event == "line":
-            self.seen.add((frame.f_code.co_filename, frame.f_lineno))
+            spot = frame.f_code.co_filename, frame.f_lineno
+            if spot not in self.seen:
+                self.add(spot)
         return self.trace if self.ours(frame.f_code.co_filename) else None
 
     def take(self):
         got, self.seen = self.seen, set()
+        self.log.clear()
         self.again()
         return sorted({(self.ours(f), n) for f, n in got})
 
 
 # ---------- in the process of pytest ----------
-lines, tests = None, {}
+lines, began, seconds, outcomes = None, "began", {}, {}
 
 
 def pytest_configure(config):
-    global lines
+    global lines, began
     root, _, old = SETUP
     if getattr(config.option, "dist", "no") == "no":    # pytest-xdist: its workers must still load this file
         os.environ["PYTEST_ADDOPTS"] = old              # a pytest that a test starts must not
+    if hasattr(config, "workerinput"):                  # such a worker may be ended in a test: the main process says how that went
+        began = "inside"
     lines = Lines(root)
 
 
 def pytest_runtest_logstart(nodeid):
     lines.take()
+    lines.log.row(began, nodeid, time.time())
 
 
 def pytest_runtest_logreport(report):
-    test = tests.setdefault(report.nodeid, {"outcome": "", "lines": []})
+    seconds[report.nodeid] = seconds.get(report.nodeid, 0) + getattr(report, "duration", 0)
     if report.failed:
-        test["outcome"] = "failed"
+        outcomes[report.nodeid] = "failed"
     elif report.when == "call" and report.passed and not hasattr(report, "wasxfail"):
-        test["outcome"] = test["outcome"] or "passed"
+        outcomes.setdefault(report.nodeid, "passed")
 
 
 def pytest_runtest_logfinish(nodeid):
-    tests.setdefault(nodeid, {"outcome": "", "lines": []})["lines"] += lines.take()
+    lines.log.row("ended", nodeid, outcomes.pop(nodeid, ""), lines.take(), seconds.pop(nodeid, 0))
 
 
 def pytest_sessionfinish():
     lines.stop()        # else Python's own shutdown calls us when half of it is gone, and prints that
-    save(tests)
-
-
-def save(found):
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=SETUP[1], prefix="lines-", suffix=".json", delete=False) as f:
-        json.dump(found, f)
+    for test, outcome in outcomes.items():      # a report but no end: a worker of xdist died in it
+        lines.log.row("ended", test, outcome, [], 0)
+    lines.log.row("done")
+    lines.log.close()
 
 
 def child():
     """Called by `sitecustomize` in a Python process that a test started."""
     test = os.environ["PYTEST_CURRENT_TEST"].rpartition(" (")[0]
-    if SETUP:
+    if SETUP and os.path.isdir(SETUP[1]):
         seen = Lines(SETUP[0])
+        seen.log.row("inside", test, 0)
         seen.take()
-        atexit.register(lambda: (save({test: {"outcome": "", "lines": seen.take()}}), seen.stop()))
+        atexit.register(lambda: (seen.log.row("ended", test, "", seen.take(), 0), seen.stop(), seen.log.close()))
 
 
 # ---------- in the process of tw.py ----------
@@ -140,6 +188,40 @@ def functions(path):
     except (OSError, SyntaxError, ValueError):
         pass
     return out
+
+
+def read(folder):
+    """({test: {outcome, lines}} from all processes, {test: when it began} for those without an end, seconds of the slowest
+    that ended). A test without an end has the lines it had run by then, and the last new one of each process in `at`."""
+    found, left, slowest = {}, {}, 0
+    for log in Path(folder).glob("lines-*.json"):
+        files, now, done = [], {}, False
+        for row in log.read_text(encoding="utf-8").splitlines():
+            try:
+                what, *row = json.loads(row)
+            except ValueError:              # the process was ended while it wrote this
+                continue
+            if what == "file":
+                files += row
+            elif what == "done":
+                done = True
+            elif what == "ended":
+                test = found.setdefault(row[0], {"outcome": "", "lines": []})
+                test["outcome"], slowest = test["outcome"] or row[1], max(slowest, row[3])
+                test["lines"] += row[2]
+                now.pop(row[0], None)
+            else:
+                now[row[0]] = row[1] if what == "began" else 0
+        for name, when in now.items():
+            test = found.setdefault(name, {"outcome": "", "lines": []})
+            if when and not done:
+                left[name] = when
+        pairs = Path(str(log) + ".now")
+        if now and pairs.exists():          # of the test that began last. Only the main process of xdist has more, and it runs none
+            new = [[files[f], n] for f, n in PAIR.iter_unpack(pairs.read_bytes()) if n]
+            test["lines"] += new
+            test["at"] = list(dict.fromkeys(test.get("at", []) + ["%s:%d" % tuple(x) for x in new[-1:]]))
+    return found, left, slowest
 
 
 def rank(root, found):
@@ -184,33 +266,46 @@ def spans(numbers):
 
 
 def main(a):
-    root, found = Path(a.dir).resolve(), {}
-    with tempfile.TemporaryDirectory() as d:
+    import shrink
+    root, d = Path(a.dir).resolve(), tempfile.mkdtemp()
+    try:
         shutil.copy(__file__, Path(d) / (NAME + ".py"))
         (Path(d) / "sitecustomize.py").write_text(SITE, encoding="utf-8")
         old = os.environ.get("PYTEST_ADDOPTS", "")
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(x for x in (d, os.environ.get("PYTHONPATH")) if x),
                    PYTEST_ADDOPTS=("-p %s %s" % (NAME, old)).strip(), **{ENV: json.dumps([str(root), d, old])})
         env.pop("PYTEST_CURRENT_TEST", None)
-        r = subprocess.run(a.test_cmd, shell=True, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        for f in Path(d).glob("lines-*.json"):
-            for t, one in json.loads(f.read_text(encoding="utf-8")).items():
-                all_ = found.setdefault(t, {"outcome": "", "lines": []})
-                all_["outcome"] = all_["outcome"] or one["outcome"]
-                all_["lines"] += one["lines"]
+        end = time.time() + a.timeout
+        said, code = shrink.run(a.test_cmd, root, a.timeout, env)
+        late = code == "timeout"
+        found, left, slowest = read(d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    # When a long run is cut off, the running test may be as good as the others. Not when it takes three times as long as any of them.
+    never = [t for t, when in left.items() if not late or end - when > 3 * slowest]
+    for t in never:
+        found[t]["outcome"] = "failed"
     rows, bad, good = rank(root, found)
+    note = "stopped after %g s (--timeout)" % a.timeout if late else "pytest itself ended, exit code %s" % code if never else ""
+    if never:
+        note += " in %s, which counts as failing" % ", ".join(
+            t + " (last new line %s)" % " and ".join(found[t]["at"]) if found[t].get("at") else t for t in never[:3])
+    elif late:
+        note += (" with %d tests done: the others are missing here" % (bad + good) if left else
+                 " although all tests had ended: something they started kept on" if found else " before the first test began")
     if not rows:
-        said = "\n".join(r.stdout.decode("utf-8", "replace").splitlines()).strip()
         why = ("the failing tests ran no function of a source file in %s: they fail before that, or --dir should name another folder" % root if bad else
                "no test failed" if found else
                "pytest ran without the recorder: tox and other wrappers drop the environment, so let --cmd call pytest itself"
                if re.search(r"\b\d+ (passed|failed)\b[^;\n]* in [\d.]+s", said) else "the command ran no pytest test")
-        print("suspect: %s\n%s" % (why, said[-600:]), file=sys.stderr)
+        print("suspect: %s\n%s" % ("\n".join(x for x in (note, why) if x), said.strip()[-600:]), file=sys.stderr)
         return 2
     top = a.top if a.top > 0 else None
     if a.json:
-        print(json.dumps({"failing": bad, "passing": good, "functions": rows[:top]}, indent=2))
+        print(json.dumps(dict({"failing": bad, "passing": good, "functions": rows[:top]}, **{"never_ended": never, "note": note} if note else {}), indent=2))
         return 0
+    if note:
+        print(note)
     print("%d failing and %d passing tests; the failing ones ran %d functions. Read these first:" % (bad, good, len(rows)))
     for x in rows[:top]:
         print("  %.2f  %s:%d  %s  (line %s: %d failing, %d passing)" % (x["score"], x["file"], x["line"], x["function"], spans(x["lines"]), x["failing"], x["passing"]))

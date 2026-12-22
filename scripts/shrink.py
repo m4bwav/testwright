@@ -16,9 +16,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -56,17 +58,50 @@ def signature(code, out, by="line"):
     return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", said), said
 
 
-def run(cmd, cwd, timeout):
-    """(output, exit code or "timeout")"""
-    p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), start_new_session=os.name != "nt")
-    try:
-        out, code = p.communicate(timeout=timeout)[0], p.returncode
-    except subprocess.TimeoutExpired:
-        import tw
-        tw._kill_tree(p)
-        out, code = p.communicate()[0], "timeout"
-    return "\n".join(out.decode("utf-8", "replace").splitlines()), code
+def leash(p):
+    """A function that ends all that p started, also what has lost its parent. On Windows a job does it, and the system
+    closes that when this program is killed, so nothing outlives it then either."""
+    if os.name != "nt":
+        return lambda: os.killpg(p.pid, signal.SIGKILL)
+    import ctypes
+    k, ptr = ctypes.WinDLL("kernel32"), ctypes.c_void_p
+    k.CreateJobObjectW.restype = ptr
+    job, limits = ptr(k.CreateJobObjectW(None, None)), (ctypes.c_uint32 * (36 if ctypes.sizeof(ptr) == 8 else 28))()
+    limits[4] = 0x2000                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits))
+    k.AssignProcessToJobObject(job, ptr(int(p._handle)))
+    return lambda: k.CloseHandle(job)
+
+
+def run(cmd, cwd, timeout, env=None, stays=False):
+    """(output, exit code or "timeout"). What cmd started is ended with it, unless it `stays`: a server left behind would
+    hold the port in the next run."""
+    if not timeout > 0:
+        raise ValueError("--timeout must be more than 0 seconds")
+    import tw
+
+    def asked_to_end(*_):
+        sys.exit(143)
+    term = os.name != "nt" and threading.current_thread() is threading.main_thread()
+    with tempfile.TemporaryFile() as out:   # not a pipe: what cmd leaves behind would hold it open
+        p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                             env=env or dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), start_new_session=os.name != "nt")
+        end, code, old = leash(p), "timeout", term and signal.signal(signal.SIGTERM, asked_to_end)
+        try:
+            code = p.wait(min(timeout, 4e6))        # Windows cannot count further
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            if code == "timeout" or not stays:
+                tw._kill_tree(p)
+                try:
+                    end()
+                except OSError:             # nothing was left
+                    pass
+            if term:
+                signal.signal(signal.SIGTERM, old)
+        out.seek(0)
+        return "\n".join(out.read().decode("utf-8", "replace").splitlines()), code
 
 
 class Probe:
@@ -350,7 +385,7 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
         must(top, "worktree", "add", "--detach", "-q", tree, good)
         where, made, mine = str(Path(tree) / prefix), [], [("", (prefix + s).replace("\\", "/").rstrip("/")) for s in still]
         if setup:
-            out, code = run(setup, where, timeout)
+            out, code = run(setup, where, timeout, stays=True)      # the tests may need a server that it brings up
             if code != 0:
                 raise ValueError("the setup command failed: " + out.strip()[-300:])
             must(tree, "add", "-u")     # what the setup changed or made is part of the good version, and not to blame

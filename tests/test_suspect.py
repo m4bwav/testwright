@@ -3,8 +3,10 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -54,6 +56,38 @@ def test_two():
 
 def test_half():
     assert shop.Cart().total("a:4", "HALF") == 2
+'''
+# Writes into a file as long as it runs. A minute and a half at most, so that a failure of these tests leaves nothing for ever.
+BEAT = '''import sys
+import time
+
+
+def beat(name, seconds=90):
+    end = time.time() + seconds
+    while time.time() < end:
+        with open(name, "a") as f:
+            f.write("x")
+        time.sleep(0.05)
+
+
+if __name__ == "__main__":
+    beat(sys.argv[1])
+'''
+NEVER = '''import subprocess, sys, app
+
+
+def test_ok():
+    app.beat("beat-0.txt", 0)
+
+
+def test_never():
+    subprocess.Popen([sys.executable, "app.py", "beat-1.txt"])
+    subprocess.run([sys.executable, "-c", "import subprocess, sys; subprocess.Popen([sys.executable, 'app.py', 'beat-2.txt'])"])
+    app.beat("beat-3.txt")
+
+
+def test_after():
+    assert 0
 '''
 
 
@@ -129,6 +163,77 @@ class Suspect(unittest.TestCase):
         self.file("test_shop.py", TESTS)
         got = self.rows(cmd=PYTEST + "-n 2 test_shop.py")
         self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"]), (1, 2, [10]))
+
+    def limit(self):
+        """Seconds that surely let pytest start and the quick tests run, also on a busy machine"""
+        self.file("test_quick.py", "def test_quick():\n    assert 0\n")
+        t = time.time()
+        self.suspect(cmd=PYTEST + "test_quick.py")
+        return round(3 + 3 * (time.time() - t), 1)
+
+    def all_ended(self, names=(1, 2, 3)):
+        time.sleep(1)
+        files = [self.dir / ("beat-%d.txt" % n) for n in names]
+        before = [f.stat().st_size for f in files]
+        time.sleep(1)
+        self.assertEqual([f.stat().st_size for f in files], before)
+
+    def test_a_test_that_never_ends_has_failed_and_nothing_is_left(self):
+        self.file("app.py", BEAT)
+        self.file("test_never.py", NEVER)
+        limit = self.limit()
+        for old in ({}, {"TESTWRIGHT_SUSPECT_SETTRACE": "1"}):
+            t = time.time()
+            with mock.patch.dict(os.environ, old):
+                got = self.rows("--timeout", str(limit), cmd=PYTEST + "test_never.py")
+            self.assertLess(time.time() - t, limit + 20)
+            self.assertEqual((got["failing"], got["passing"], got["never_ended"]), (1, 1, ["test_never.py::test_never"]))
+            self.assertEqual(got["functions"], [{"file": "app.py", "line": 5, "function": "beat", "score": 1.0, "lines": [8, 9, 10], "failing": 1, "passing": 0}])
+            self.assertEqual(got["note"], "stopped after %g s (--timeout) in test_never.py::test_never (last new line app.py:10), which counts as failing" % limit)
+            self.all_ended()
+
+    def test_nothing_is_left_when_the_tool_itself_is_ended(self):
+        self.file("app.py", BEAT)
+        self.file("test_never.py", NEVER)
+        p = subprocess.Popen([sys.executable, str(HERE.parent / "scripts" / "tw.py"), "suspect", "--dir", str(self.dir), "--cmd", PYTEST + "test_never.py"])
+        end = time.time() + 60
+        while time.time() < end and not all((self.dir / ("beat-%d.txt" % n)).exists() for n in (1, 2, 3)):
+            time.sleep(0.1)
+        p.terminate()
+        p.wait(30)
+        self.all_ended()
+
+    def test_a_test_that_never_ends_inside_a_regular_expression(self):
+        # Python cannot run anything else then, not even another thread
+        self.file("shop.py", "import re\n\n\ndef valid(code):\n    return re.match('([a-z]+)+$', code)\n")
+        self.file("test_shop.py", "import shop\n\n\ndef test_ok():\n    assert shop.valid('abc')\n\n\ndef test_never():\n    assert not shop.valid('a' * 34 + '!')\n")
+        got = self.rows("--timeout", str(self.limit()))
+        self.assertEqual((got["failing"], got["passing"], got["functions"][0]["function"], got["functions"][0]["lines"]), (1, 1, "valid", [5]))
+        self.assertIn("(last new line shop.py:5)", got["note"])
+
+    def test_a_long_run_that_is_cut_off_blames_nobody(self):
+        self.file("test_shop.py", TESTS + "\n\nimport pytest, time\n\n\n@pytest.mark.parametrize('n', range(300))\ndef test_slow(n):\n    shop.parse('a:1')\n    time.sleep(.3)\n")
+        limit = str(self.limit())
+        got = self.rows("--timeout", limit)
+        self.assertEqual((got["failing"], got["never_ended"], got["functions"][0]["lines"]), (1, [], [10]))
+        self.assertEqual(got["note"], "stopped after %s s (--timeout) with %d tests done: the others are missing here" % (format(float(limit), "g"), 1 + got["passing"]))
+        code, out, err = self.suspect("--timeout", limit, cmd=PYTEST + "test_shop.py -k slow")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("the others are missing here\nno test failed", err)
+
+    def test_a_test_that_ends_the_interpreter(self):
+        self.file("test_shop.py", TESTS.replace('assert shop.Cart().total("a:4", "HALF") == 2', "__import__('os')._exit(shop.discount(2, 'HALF'))"))
+        got = self.rows()
+        self.assertEqual((got["failing"], got["passing"], got["functions"][0]["lines"]), (1, 2, [10]))
+        self.assertEqual(self.suspect()[1].splitlines()[0], got["note"])
+        self.assertEqual(got["note"], "pytest itself ended, exit code 4 in test_shop.py::test_half (last new line shop.py:10), which counts as failing")
+
+    def test_what_is_no_time(self):
+        self.file("test_shop.py", TESTS)
+        for limit in ("0", "-1", "nan"):
+            code, out, err = self.suspect("--timeout", limit)
+            self.assertEqual((code, out, err), (2, "", "error: --timeout must be more than 0 seconds\n"))
+        self.assertEqual(self.rows("--timeout", "inf")["failing"], 1)
 
     def test_unittest_classes_setup_errors_and_skips(self):
         self.file("test_shop.py", "import unittest\nimport shop\n\n\nclass T(unittest.TestCase):\n    def setUp(self):\n        shop.parse('a:1')\n\n    def test_ok(self):\n        self.assertEqual(shop.discount(4, ''), 4)\n\n"

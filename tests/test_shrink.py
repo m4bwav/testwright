@@ -3,9 +3,11 @@ import io
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -173,6 +175,19 @@ class Input(Folder):
         app = "import sys\nfor n, x in enumerate(open(sys.argv[1]), 1):\n    if '?' in x: raise ValueError('line %d is odd' % n)\n"
         code, said, small = self.shrink("a.txt", "a\nb\nc ?\n", app)
         self.assertEqual((code, small, "message" in said), (0, b"?", False))        # another line number is no other failure
+
+    def test_a_server_that_the_program_leaves_behind(self):
+        # It has the output open and holds a port: each run would wait for it, or fail in another way
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        self.file("server.py", "import socket, time\ns = socket.create_server(('127.0.0.1', %d))\nprint('up', flush=True)\ntime.sleep(60)\n" % port)
+        app = ("import socket, subprocess, sys\ntry:\n    socket.create_server(('127.0.0.1', %d)).close()\nexcept OSError:\n    sys.exit('error: address in use')\n"
+               "subprocess.Popen([sys.executable, %r], stdout=subprocess.PIPE).stdout.readline()\nif 'b' in open(sys.argv[1]).read(): sys.exit('error: bad')\n"
+               % (port, str(self.dir / "server.py")))
+        t = time.monotonic()
+        code, said, small = self.shrink("a.txt", "a\nb\nc\n", app)
+        self.assertEqual((code, small), (0, b"b"), said)
+        self.assertLess(time.monotonic() - t, 45)
 
     def test_encodings_and_names(self):
         app = "import sys\nif b'\\xe9' in open(sys.argv[1], 'rb').read(): sys.exit('error: bad byte')\n"
