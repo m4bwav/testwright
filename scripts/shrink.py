@@ -2,8 +2,9 @@
 """Cut a failing input, or a failing change, down to the part that matters. Standard library only.
 
 Delta debugging (Zeller and Hildebrandt): drop big pieces while the failure stays the same, then smaller
-ones, until no single piece can go. JSON is cut along its tree, other text by lines, then words, then
-characters; a change is cut by file, then by hunk, on top of the last good version in a temporary worktree.
+ones, until no single piece can go. JSON is cut along its tree, other text by indented block, then by lines,
+words and characters; a change is cut by file, then by hunk, on top of the last good version in a temporary
+worktree.
 
 Cutting often breaks the program in some new way. A run therefore counts only when it fails like the
 original: same exit code, same kind of error at the same place (or --match RE in the output). The place is
@@ -28,6 +29,7 @@ LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>
         re.compile(r"^(?P<file>\S+\.py):(?P<line>\d+): (?:in )?(?P<func>\w+)", re.M)]
 FIRST = [re.compile(r"^\s+at (?:(?P<func>.+?) \()?(?P<file>\S.*?):(?P<line>\d+):\d+\)?\s*$", re.M),
          re.compile(r"^\s+at (?P<func>.+?)\(.*?\)(?: in (?P<file>.+?):line (?P<line>\d+))?\s*$", re.M)]
+GOES_ON = re.compile(r"\s*([)\]}]|</|(end|else|elif|except|finally|catch)\b)")
 SAYS = re.compile(r"\b(error|fatal|panic(ked)?)\b", re.I)
 PYTEST = re.compile(r"(?:^E(?: .*)?$\n?)+", re.M)
 
@@ -139,8 +141,51 @@ def ddmin(items, fails):
     return items
 
 
+def _indent(line):
+    return len(line) - len(line.lstrip()) if line.strip() else 0
+
+
+def _blocks(lines):
+    """Each line with the deeper ones below it, and with the bracket, `else` or end tag that follows them"""
+    out = []
+    for x in lines:
+        deeper = _indent(x) - _indent(out[-1][0]) if out else -1
+        if out and out[-1][0].strip() and (not x.strip() or deeper > 0 or deeper == 0 and GOES_ON.match(x)):
+            out[-1].append(x)
+        else:
+            out.append([x])
+    return out
+
+
+def _inside(block):
+    """The deeper lines of a block, moved out to where its first line stands"""
+    deep = [x for x in block[1:] if _indent(x) > _indent(block[0])]
+    less = min(map(_indent, deep), default=0) - _indent(block[0])
+    return [x[less:] for x in deep]
+
+
+def shrink_blocks(lines, fails):
+    """Drop whole blocks, put what a block holds in its place, or else cut inside it. A line taken out of its
+    block leaves most languages with a syntax error, so by single lines a long source file takes ages."""
+    parts, i = ddmin(_blocks(lines), lambda ps: fails(sum(ps, []))), 0
+    while i < len(parts):
+        first, rest, before, after = parts[i][:1], parts[i][1:], sum(parts[:i], []), sum(parts[i + 1:], [])
+        for cut in range(2):
+            if cut and rest:
+                rest = shrink_blocks(rest, lambda ls: fails(before + first + ls + after))
+            held = _inside(first + rest)
+            if held and fails(before + held + after):
+                parts[i:i + 1] = ddmin(_blocks(held), lambda ps: fails(before + sum(ps, []) + after))
+                break
+        else:
+            parts[i] = first + rest
+            i += 1
+    return sum(parts, [])
+
+
 def shrink_text(text, fails):
     """(shortest text, unit of which no single one can go). Single characters are tried only on a short rest."""
+    text = "".join(shrink_blocks(text.splitlines(True), lambda ls: fails("".join(ls))))
     for unit, split in (("line", lambda t: t.splitlines(True)), ("word", lambda t: re.findall(r"\w+|\s+|[^\w\s]", t)), ("character", list)):
         if unit != "character" or len(text) <= 400:
             text, done = "".join(ddmin(split(text), lambda p: fails("".join(p)))), unit

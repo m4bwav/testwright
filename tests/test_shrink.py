@@ -68,6 +68,36 @@ class Method(unittest.TestCase):
         self.assertEqual(json.dumps(got), '{"a": "text", "d": {"g": []}}')
         self.assertEqual(doc["h"], 2.5)     # the original is not changed on the way
 
+    def test_a_line_brings_its_block_along(self):
+        text = "if a:\n  b\n\n  c\nelse:\n  d\n\ne {\n  f\n}\n<g>\n  h\n</g>\n  i\nj\n"
+        self.assertEqual(["".join(b) for b in shrink._blocks(text.splitlines(True))],
+                         ["if a:\n  b\n\n  c\nelse:\n  d\n\n", "e {\n  f\n}\n", "<g>\n  h\n</g>\n  i\n", "j\n"])
+        self.assertEqual(shrink._inside(["  if a:\n", "      b\n", "        c\n", "  else:\n", "\n", "      d\n"]), ["  b\n", "    c\n", "  d\n"])
+
+    def test_source_code_is_cut_by_blocks_in_few_runs(self):
+        code = "import os\n\n\n" + "".join("class C%d:\n    x = %d\n\n%s\n\n" % (i, i, "".join(
+            "    def f%d(self, n):\n        for i in range(n):\n            if i > %d:\n                return i\n        else:\n            n = 1\n        return n\n\n" % (j, j)
+            for j in range(12))) for i in range(12))
+        place = "            if i > 7:\n                return i\n        else:\n"
+        at = code.index(place, len(code) // 2) + len(place)
+        code, tried = code[:at] + "            bad = [n, 1]\n" + code[at:], []
+
+        def fails(t):
+            tried.append(t)
+            try:
+                compile(t, "x", "exec")
+            except SyntaxError:
+                return False
+            return "bad = [" in t
+        left = "".join(shrink.shrink_blocks(code.splitlines(True), lambda ls: fails("".join(ls))))
+        self.assertEqual(left, "bad = [n, 1]\n")
+        self.assertLess(len(set(tried)), 40)         # by lines alone it takes 43, and the class stays around it
+
+    def test_a_block_whose_first_line_is_needed_is_cut_inside(self):
+        text = "a {\n  b {\n    c\n    BAD\n  }\n  d\n}\ne\n"
+        left = "".join(shrink.shrink_blocks(text.splitlines(True), lambda ls: "a {" in "".join(ls) and "BAD" in "".join(ls) and "".join(ls).count("{") == "".join(ls).count("}")))
+        self.assertEqual(left, "a {\n  BAD\n}\n")
+
     def test_the_same_failure_is_the_same_kind_at_the_same_place(self):
         python = 'Traceback (most recent call last):\n  File "a.py", line 9, in <module>\n    f()\n  File "b.py", line 3, in f\n    x\nKeyError: \'k\'\n'
         self.assertEqual(shrink.signature(1, python), (1, "KeyError", "b.py 3", "KeyError: 'k'"))
