@@ -45,6 +45,11 @@ Commands:
                                 the smallest version of a failing input, or the hunks between two versions
                                 that are enough to break GOOD, that still fail the same way ([--match RE]);
                                 runs the command up to 1,000 times, 200 for a change ([--max-runs N])
+  bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD]
+         [--match RE] [--dir D] [--timeout 600] [--json]
+                                the commit that broke a test, without a version known to pass: a temporary worktree
+                                goes back in time, and the tests that --cmd or --bring names come along as they are
+                                now; --setup runs in each checkout (installed packages); exit 1 when it is not sure
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not;
                                 a test that has not ended after --timeout seconds is ended and has failed
@@ -1108,6 +1113,9 @@ def main(argv=None):
     p.add_argument("--unit", choices=["auto", "json", "text"], default="auto"); p.add_argument("--setup"); p.add_argument("--keep", nargs="+", default=[])
     p.add_argument("--max-runs", type=int); p.add_argument("--timeout", type=float); p.add_argument("--dir", default=".")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("bisect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--good"); p.add_argument("--bad", default="HEAD")
+    p.add_argument("--bring", nargs="+", default=[]); p.add_argument("--setup"); p.add_argument("--match"); p.add_argument("--dir", default=".")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=8); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
@@ -1178,6 +1186,9 @@ def main(argv=None):
         if a.cmd == "shrink":
             import shrink
             return shrink.main(a)
+        if a.cmd == "bisect":
+            import guilty
+            return guilty.main(a)
         if a.cmd == "suspect":
             import suspect
             return suspect.main(a)

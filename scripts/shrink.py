@@ -42,7 +42,7 @@ class Limit(Exception):
 
 def signature(code, out, by="line"):
     """What two runs must share to be the same failure: exit code, kind of error, place it came from, message.
-    Without a stack trace the first line that says "error" stands for all, else the last line."""
+    `by` says what the place is in a file, "line" or "func", or a function says it for each file. Without a stack trace the first line that says "error" stands for all, else the last line."""
     if code == "timeout":
         return code, "", "", ""
     for end, patterns in ((-1, LAST), (0, FIRST)):
@@ -51,7 +51,8 @@ def signature(code, out, by="line"):
             if places:
                 kinds, at = list(KIND.finditer(out)), places[end]
                 said = PYTEST.findall(out)[-1:] or [out[k.start(1):].split("\n", 1)[0] for k in kinds[end:][:1]] or [""]
-                return (code, kinds[end][1] if kinds else "", " ".join(x for x in (at["file"], at[by] or at["func"]) if x),
+                how = by(at["file"] or "") if callable(by) else by
+                return (code, kinds[end][1] if kinds else "", " ".join(x for x in (at["file"], at[how] or at["func"]) if x),
                         re.sub(r"\b0x[0-9a-fA-F]+", "0x", said[0]))
     lines = [x.strip() for x in out.splitlines() if x.strip()] or [""]
     said = next((x for x in lines if SAYS.search(x)), lines[-1])
@@ -164,13 +165,16 @@ class Probe:
         self.keep(candidate)
         return True
 
+    @staticmethod
+    def words(got):
+        return got if isinstance(got, str) else ", ".join(x for x in (
+            "no end within --timeout" if got[0] == "timeout" else "exit %s" % got[0], " at ".join(filter(None, got[1:3])),
+            "".join(got[3:]).split("\n")[0][:200]) if x)
+
     def report(self, minimal):
-        want = self.want if isinstance(self.want, str) else ", ".join(x for x in (
-            "no end within --timeout" if self.want[0] == "timeout" else "exit %s" % self.want[0], " at ".join(filter(None, self.want[1:3])),
-            "".join(self.want[3:]).split("\n")[0][:200]) if x)
         both = [x.strip().split("\n")[0][:120] for x in (self.first, self.said.get(hash(self.best), "") if self.first else "")]
         new = {"message": both} if len({re.sub(r"\d+", "#", x) for x in both}) > 1 else {}
-        return dict({"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": want}, **new)
+        return dict({"runs": self.runs, "other_failures": self.other, "minimal": minimal, "failure": self.words(self.want)}, **new)
 
 
 def ddmin(items, fails):
@@ -367,14 +371,11 @@ def patch(parts):
     return text.encode("latin-1")
 
 
-def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None, still=()):
-    """([[(file, header, hunk)]], report): each list alone is enough to break `good`, and none of its hunks can go.
-    Files in `still` stay as they are in `good`."""
-    tmp = tempfile.mkdtemp(prefix="shrink-")
-    tree, top = str(Path(tmp) / "tree"), None
-
+def plumbing(hooks):
+    """(git, must): git(folder, *arguments) gives (exit code, output, error), must(...) the output or a ValueError.
+    `hooks` is a folder without any, so that no hook of the repository runs."""
     def git(cwd, *a, data=None):
-        r = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "core.hooksPath=" + tmp, "-C", str(cwd), *a], input=data, capture_output=True)
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "core.hooksPath=%s" % hooks, "-C", str(cwd), *a], input=data, capture_output=True)
         return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace").strip()[-300:]
 
     def must(cwd, *a):
@@ -382,6 +383,15 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
         if code:
             raise ValueError(err or "git %s failed" % a[0])
         return out
+    return git, must
+
+
+def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None, still=()):
+    """([[(file, header, hunk)]], report): each list alone is enough to break `good`, and none of its hunks can go.
+    Files in `still` stay as they are in `good`."""
+    tmp = tempfile.mkdtemp(prefix="shrink-")
+    tree, top = str(Path(tmp) / "tree"), None
+    git, must = plumbing(tmp)
     try:
         prefix = must(repo, "rev-parse", "--show-prefix").decode("utf-8", "replace").strip()
         top = must(repo, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip()

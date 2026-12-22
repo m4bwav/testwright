@@ -44,6 +44,7 @@ python scripts/tw.py model flow.json --mermaid flow.mmd
 python scripts/tw.py crap src --coverage coverage.json
 python scripts/tw.py dupes src
 python scripts/tw.py invented src
+python scripts/tw.py bisect --cmd "pytest tests/test_cart.py::test_total"
 python scripts/tw.py suspect --cmd "pytest tests/test_cart.py"
 python scripts/tw.py shrink failing.json --cmd "python app.py {}"
 python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"

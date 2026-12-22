@@ -36,6 +36,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261222-9 · 2026-12-22 · Biscepter: bisect where past bugs were, not in the middle
+- Summary: The paper gives each commit the weight of the past bugs that were found exactly that many commits later, and tries the weighted median instead of the middle. In GCC, Linux and MariaDB half of 8,172 guilty commits lie in the newest 0.7% of the history, and on held-out bugs a search took 12.7 steps instead of 17.1 (replayed from records; nothing was built or run). Repeated here on ten other projects from their "Fixes:" lines: the gain is real when no version that passes is known (10% fewer runs on average, 26% on 38 regressions of Python packages), and a formula without records is as good as the learned weights. From a release known to pass nothing is left of it: the learned weights fall back to halving and the formula costs 13% more. The bigger find came from running real tests: `git bisect run` with a test newer than its bug named a wrong commit in 33 of 36 cases, because old versions do not have the test.
+- Track: subject
+- Sources: https://arxiv.org/abs/2610.02995; measurements in [ai-docs/log/2026-12-22-name-the-guilty-commit.md](ai-docs/log/2026-12-22-name-the-guilty-commit.md)
+- Magnitude: major
+- Applied: `tw.py bisect`, SKILL.md section 2, references/bughunt.md step 7
+
 ### R-20261222-7 · 2026-12-22 · Narrowing a failure down: Zeller, Why Programs Fail
 - Summary: The book's methods for the time after a test has failed, each measured here on real bugs before it was built. (1) Cutting a failing input by halves, quarters and so on until no single piece can go (chapter 5). It works well once "the same failure" is compared by kind and place, which the book asks for in one page of chapter 13. (2) The same search over the hunks of a change (chapter 13). It finds one to five hunks in most cases, though `git bisect` beats it when there are commits to walk through. (3) Comparing which code failing and passing runs execute (chapter 11). The study it cites had 18 of 20 defects in the most suspect fifth of the code, on small programs; on 252 real bugs of nine Python packages the changed function was among the first three in 52%. (4) Files with past fixes and many changes have more later fixes (chapter 16). Held up in 11 of 12 repositories. Not built: the debugging logbook and the rules for fixing (one fix at a time, take back a fix that did not help, look for the same mistake elsewhere), because only runs with agents that debug could show a gain.
 - Track: subject

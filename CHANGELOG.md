@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New `tw.py bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD] [--match RE] [--dir D] [--timeout 600] [--json]` (code in `scripts/guilty.py`): the commit that broke a test. It goes back in time in a temporary worktree, takes the tests along as they are now, and needs no version known to pass. A commit counts only when it fails the way the test fails today. Reason: SKILL.md said `git bisect run <test command>`, but a test is mostly written after its bug. Older commits do not have it, "not found" counts as failing, and git blames the first commit after the good version. On 36 real regressions of ten Python packages that was right 3 times and `bisect` 33 times. Twice it said that it is not sure, and once it named an earlier break that had been repaired in between. On 11 regressions of four packages taken afterwards the old line was right 3 times and `bisect` 8 times, with two not sure and one earlier break.
+- Which commit `bisect` tries next: without `--good` the geometric mean of the two ends, counted back from the newest, because bugs are mostly young. The idea is from Biscepter (arXiv 2610.02995), which learns weights from past bugs. On 10,687 fixes of ten system projects the formula saved as much as learned weights, a tenth of the runs, and it needs no records. With `--good` git halves what is left: the guilty commit then often lies near the old end, and the formula cost 13% more runs.
+- SKILL.md section 2 and the bug hunt name `bisect` instead of `git bisect run`.
+- How each was measured, the numbers per set, and what was tried and dropped: [ai-docs/log/2026-12-22-name-the-guilty-commit.md](ai-docs/log/2026-12-22-name-the-guilty-commit.md).
+
 ## 0.4.0 (2026-12-22)
 Four tools for the time after a test has failed, from Andreas Zeller, *Why Programs Fail* (2nd edition, 2009). Written fresh. How each was measured, with the numbers per set: [ai-docs/log/2026-12-22-narrow-a-failure-down.md](ai-docs/log/2026-12-22-narrow-a-failure-down.md).
 
