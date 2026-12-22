@@ -352,7 +352,7 @@ def main(a):
             got, rep = shrink_diff(a.dir, a.diff[0], a.diff[1] if len(a.diff) > 1 else None, a.test_cmd, a.match, a.setup,
                                    a.max_runs or 200, a.timeout or 600, out and out.write_bytes, a.keep)
             if out:
-                out.write_bytes(patch(sorted(sum(got, []), key=lambda p: p[1])))
+                out.write_bytes(patch(sorted(sum(got, []), key=lambda p: (p[1], int((HUNK.match(p[2]) or (0, 0))[1])))))
             body = _short("".join(("cause %d of %d, enough by itself\n" % (i, len(got)) if len(got) > 1 else "") + "".join(
                 "%s\n%s" % (n, h.encode("latin-1").decode("utf-8", "replace")) for n, _, h in c) for i, c in enumerate(got, 1)))
             size = "%d of %d hunks (%d files)" % (rep["after"], rep["before"], rep["files"])

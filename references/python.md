@@ -8,3 +8,4 @@ pytest --junitxml=out/junit.xml --durations=20 --reruns 2 --cov=PKG --cov-report
 - `TW parse out/junit.xml`, then `TW changed out/coverage.xml --base origin/main`.
 - Characterization: syrupy (`--snapshot-update` only after reading the diff). Property tests: Hypothesis.
 - Mutation: mutmut, quality.md.
+- A test gets a wrong value and its trace shows no line of the source: `TW suspect --cmd "pytest tests/test_x.py"`. One run, nothing to install: it records which lines each test runs, also in Python scripts that a test starts and with pytest-xdist, and ranks the functions. The order needs passing tests of the same area to compare with; with five or fewer it says little.

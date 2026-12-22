@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -289,8 +290,9 @@ class Change(Folder):
         for clock, causes in (("''", 1), ("str(time.time())", 2)):      # with a time in the text only kind and place count
             self.commit({"app.py": old, "check.py": "import app, time\nassert app.show(3) == '3 of 9', app.show(3) + %s\n" % clock})
             self.commit({"app.py": new})
-            got = self.shrink("--diff", "HEAD~1")
+            got = self.shrink("--diff", "HEAD~1", "--out", self.dir / "all.patch")
             self.assertEqual((got["after"], got["causes"], "AssertionError: 3/ 10" in got["failure"]), (2, causes, causes == 1))
+            self.assertEqual(re.findall(rb"(?m)^@@ -(\d+)", (self.dir / "all.patch").read_bytes()), [b"1", b"8"])    # in file order
 
     def test_files_that_stay_as_they_are(self):
         self.commit({"app.py": "x = 1\n", "t/check.py": "import sys\nsys.path.insert(0, '.')\nimport app\nassert app.x == 1\n", "b.txt": "1\n"})
