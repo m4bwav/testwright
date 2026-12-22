@@ -587,11 +587,14 @@ def _run_cmd(cmd, cwd):
 
 def oldfail(files, cmd, base, cwd, as_json):
     import undo
+    with undo.lock(cwd):
+        return _oldfail(files, cmd, base, cwd, as_json)
+
+
+def _oldfail(files, cmd, base, cwd, as_json):
+    import undo
     cwd = Path(cwd).resolve()
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
-    if top.returncode:
-        raise ValueError("not a git repository")
-    root = Path(top.stdout.strip())
+    root = undo.git_path("--show-toplevel", cwd)
     undo.check_free(cwd)
     saved, old, mtimes = {}, {}, {}
     for f in files:
@@ -1109,7 +1112,8 @@ def main(argv=None):
                 if a.files or a.test_cmd:
                     raise ValueError("--restore takes only --dir")
                 import undo
-                return undo.restore(a.dir)
+                with undo.lock(a.dir):
+                    return undo.restore(a.dir)
             if not a.files or not a.test_cmd:
                 raise ValueError("oldfail needs FILE... and --cmd, or --restore")
             return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)

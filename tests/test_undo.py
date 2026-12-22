@@ -103,7 +103,7 @@ class Undo(unittest.TestCase):
         with mock.patch.object(undo, "_write", side_effect=OSError("disk full")):
             self.assertEqual(self.oldfail("pass")[0], 2)
         self.assertEqual(self.both(), [FIX, NEW])
-        self.assertEqual([p.name for p in (self.d / ".git").glob(undo.NAME + "*")], [])
+        self.assertEqual([p.name for p in (self.d / ".git").glob(undo.NAME + "*")], [undo.NAME + ".lock"])
 
     def test_a_file_that_cannot_be_written_keeps_the_copy(self):
         self.swapped()
@@ -112,6 +112,65 @@ class Undo(unittest.TestCase):
         self.assertEqual((done, len(left)), ([], 2))
         self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d))[0], 0)
         self.assertEqual(self.both(), [FIX, NEW])
+
+    def test_a_second_run_waits_its_turn_from_before_it_reads_a_file(self):
+        with undo.lock(self.d), mock.patch.object(tw, "_oldfail") as body:
+            for argv in (["a.txt", "--cmd", "x"], ["--restore"]):
+                code, out = run("oldfail", *argv, "--dir", str(self.d))
+                self.assertEqual(code, 2)
+                self.assertIn("another oldfail is running", out)
+            body.assert_not_called()
+        self.assertEqual(self.oldfail("pass")[0], 1)  # free again
+        self.assertEqual(self.both(), [FIX, NEW])
+
+    def test_a_dead_run_does_not_keep_the_lock(self):
+        code = ("import os, sys; sys.path.insert(0, sys.argv[1]); import undo\n"
+                "with undo.lock(sys.argv[2]): os._exit(9)")
+        self.assertEqual(subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts"), str(self.d)]).returncode, 9)
+        self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d))[0], 0)
+
+    def test_a_kill_during_the_clean_up_loses_nothing(self):
+        self.swapped()
+
+        def killed(path, **kw):
+            if Path(path).exists():
+                (Path(path) / "0.now").unlink()
+                raise KeyboardInterrupt
+        with mock.patch.object(undo.shutil, "rmtree", killed), self.assertRaises(KeyboardInterrupt):
+            undo.put_back(self.d)
+        self.assertEqual(self.both(), [FIX, NEW])
+        self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d)), (0, "nothing to put back\n"))
+        self.assertEqual(self.both(), [FIX, NEW])
+        self.oldfail("pass")
+        self.assertEqual([p.name for p in (self.d / ".git").glob(undo.NAME + "-*")], [])
+
+    def test_a_damaged_list_touches_nothing_and_keeps_the_copy(self):
+        self.swapped()
+        home = undo.folder(self.d)
+        good = (home / "files.json").read_text()
+        for bad in ("[]", "[{}]", "{}", "[1]", "null", "", good):
+            (home / "files.json").write_text(bad)
+            if bad == good:
+                (home / "0.now").unlink()
+            code, out = run("oldfail", "--restore", "--dir", str(self.d))
+            self.assertEqual((code, self.both()), (2, [OLD, None]), bad)
+            self.assertIn("damaged", out)
+            self.assertEqual((home / "1.now").read_bytes(), NEW)
+
+    def test_names_outside_the_locale(self):
+        name = "\u017c\u00f3\u0142\u0107-\u65e5.txt"
+        main, tree = self.d / ("main-" + name), self.d / "tree"
+        main.mkdir()
+        for a in (["init", "-q", str(main)], ["-C", str(main), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                  "commit", "-q", "--allow-empty", "-m", "x"], ["-C", str(main), "worktree", "add", "-q", str(tree)]):
+            self.git(*a)
+        f = tree / name
+        f.write_bytes(FIX)
+        undo.save(tree, {f: (FIX, None)})
+        f.unlink()
+        r = subprocess.run([sys.executable, str(ROOT / "scripts/tw.py"), "oldfail", "--restore", "--dir", str(tree)],
+                           capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual((r.returncode, f.read_bytes()), (0, FIX), r.stderr)
 
     def test_usage(self):
         self.assertEqual(run("oldfail", "--restore", "--dir", str(self.d)), (0, "nothing to put back\n"))
