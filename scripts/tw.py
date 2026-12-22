@@ -39,6 +39,9 @@ Commands:
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
+  invented PATH... [--all] [--mixed] [--json]
+                                random numbers returned as measurements (a stubbed latency, accuracy or
+                                coverage) in JavaScript, TypeScript and Python; exit 1 when any
   hunt init|pick|record|variant|report|catalog [--ledger F]
                                 bug-hunt strategy ledger: picks strategies by what found bugs in this
                                 product before (Thompson sampling), records runs, bugs and lessons
@@ -47,6 +50,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
 # harvestwright: ishandutta2007-awesome-competitive-programming-resources https://github.com/ishandutta2007/Awesome-Competitive-Programming-Resources tier - 2026-12-15 (stress, in stress.py)
 # harvestwright: ishandutta2007-awesome-claude-skills https://github.com/ishandutta2007/Awesome-Claude-Skills tier - 2026-12-16 (weight, in weight.py)
+# harvestwright: ishandutta2007-claude-agent-orchestration https://github.com/ishandutta2007/claude-agent-orchestration tier - 2026-12-22 (invented, in invented.py)
 # harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (newfail)
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
@@ -1067,6 +1071,8 @@ def main(argv=None):
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
     p.add_argument("--cap", type=int, default=400); p.add_argument("--share", type=float, default=50.0)
     p.add_argument("--top", type=int, default=5); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
+    p.add_argument("--mixed", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "pick", "record", "variant", "report", "catalog"])
     p.add_argument("name", nargs="?"); p.add_argument("--ledger", default=".testwright/hunt.json")
     p.add_argument("--kind"); p.add_argument("-n", type=int, default=3); p.add_argument("--seed", type=int)
@@ -1114,6 +1120,9 @@ def main(argv=None):
         if a.cmd == "weight":
             import weight
             return weight.run(a.dir, a.base, a.cap, a.share, a.top, a.json)
+        if a.cmd == "invented":
+            import invented
+            return invented.run(a.paths, a.all, a.mixed, a.json)
         if a.cmd == "hunt":
             import hunt
             if a.action == "catalog":
