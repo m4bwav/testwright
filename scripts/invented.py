@@ -13,7 +13,13 @@ coverage, downloads) or outcome (`healthy: Math.random() > 0.1`).
 Names are read from the assignment, the object keys around it, and for a bare `return` the
 function. A random value beside a flagged one in the same object counts too. Ids, jitter, sampling, seeds, weights and coordinates do not count. In a folder,
 tests, mocks, fixtures, benchmarks, examples, demos and simulators are skipped (--all reads
-them); a file named on the command line is always read.
+them); a file named on the command line is always read. Lines over 1000 characters are not read.
+
+How far to trust it. A finding is worth acting on: read the line, then replace the number or
+label it. A clean run proves little, since the check misses many invented values. Hints only:
+an endpoint that honestly generates test traffic is reported too. It cannot see a hard-coded
+number, a name outside its word list (nitrogen, likes), a list of random points built with
+Array.from, a value set on a page element, or a branch taken at random.
 
 Exit 1 with invented findings, 0 with none, 2 on a missing path.
 """
@@ -40,6 +46,7 @@ OUTCOME = set("success successful succeeded passed healthy valid verified online
 NOT = set("""id ids uuid seed seeds jitter delay backoff timeout wait sleep weight weights bias noise epsilon threshold
     idx key token salt nonce color colour angle offset position velocity learning sampling initial init
     limit port interval""".split())
+LONG = 1000  # a longer line is minified or data; the patterns below are slow on it
 NAME = r"""["'`]?([A-Za-z_$][\w$.\-]*)["'`]?\]?"""
 ASSIGN = re.compile(NAME + r"\s*(?::\s*[\w.\[\]<>| ]+)?\s*(?:[+\-*/]?=(?![=>])|:(?!:))\s*")
 OPENER = re.compile(NAME + r"\s*(?::\s*[\w.\[\]<>| ]+)?\s*(?:=(?![=>])|:|\()\s*[\w.]*[\[{(]\s*$")
@@ -112,7 +119,7 @@ def judge(lines, i, start):
 
 
 def scan_text(text):
-    lines, hits = text.splitlines(), []
+    lines, hits = [x if len(x) <= LONG else "" for x in text.splitlines()], []
     for i, line in enumerate(lines):
         if line.lstrip().startswith(("//", "*", "/*", "#")):
             continue

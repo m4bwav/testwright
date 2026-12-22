@@ -46,6 +46,8 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 4. Before claiming a new test works, break the code it covers once and watch it fail.
 5. A suite can also be too big. `TW weight <repo>` counts the lines git tracks in tests, test support (fixtures, helpers, mocks, snapshots) and implementation, and flags when tests plus support pass half; `TW weight <repo> --base origin/main` adds the net test lines the change brings and flags past `--cap` (400). Both flags are advisory (exit 0) and mean "look", not "delete": read the heaviest files it lists. Pruning by a target with coverage held: [quality](../../references/quality.md).
 
+6. A passing test can sit on a number nobody measured. `TW invented <src>` lists JavaScript, TypeScript and Python code that returns a random value as a latency, accuracy, coverage, count or health result: a stub left in production, green under any test that checks only a shape or a range. Replace each with a real measurement, or make the output itself say it is simulated; a comment in the source never reaches the caller. A clean run proves little (hard-coded numbers and unusual names pass), so for a metric that matters also change its input and check that the number moves.
+
 ## 5. Legacy code without tests
 
 Pin behaviour before changing it: characterization tests record what the code does now (Verify, syrupy, snapshots), then change. Seams, sprout and wrap: [legacy](../../references/legacy.md).
