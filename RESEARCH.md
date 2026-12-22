@@ -64,12 +64,26 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py model --mutants`, games.md (Flow tables), bughunt.md (Oracles)
 
+### R-20261222-4 · 2026-12-22 · A baseline gate that a deleted case passes
+- Summary: The eval gate in this agent harness template (MIT) keeps each task's result in a committed baseline and fails CI when a task that passed now fails, a score drops or a pass rate falls. Run on inputs its tests do not cover, its comparison reported nothing when a passing and a failing task were deleted, when the remaining tasks were all skipped, or when the whole suite was missing: it walks the new results only. `tw.py parse` had the same blind spot, with no earlier run to look at: deleting or skipping the one red test exited 0. Checked on 14 edits to a small suite under Node's test runner, right answers written first: `parse` alone was right on 10, `parse --before` on 13 (one answer, for a test moved to another file, was corrected after scoring). The miss: a red Node test marked `todo` is reported as still failing, although Node itself then exits 0. A first version paired a test that left with one that arrived under a similar title and called it moved, so a deleted red test passed; a report cannot prove a move, so it now says GONE with a hint. On 14 further cases, written before that repair, it was right on 14 against 6. A second gap: Node writes the same class name for every top-level test, so a red test deleted in one file and a new one with its title in another looked repaired. The file, or the class in a TRX file, is now part of a test's identity: right on 14 of 14 on a third set, against 7 for the version before. A third gap was the guess at the folder of a second checkout: a package replaced by a copy lined up as a renamed checkout. The folder is no longer guessed; two checkouts need `--roots`, and without it every test is GONE.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template (commit 02d40b3: src/harness/evals/runner.py, docs/evals.md)
+- Magnitude: minor
+- Applied: `tw.py parse --before`, SKILL.md section 2
+
 ### R-20261222-3 · 2026-12-22 · Random numbers returned as measurements
 - Summary: Read, not run. claude-agent-orchestration is a copy of an alpha of Claude-Flow v3 (MIT, by rUv; the copy's LICENSE names another holder). Its status page ticks "Real performance metrics" and "Real security scanning". In the code, the MCP tool described to agents as "Analyze a GitHub repository" returns commit counts, test coverage and security issues from `Math.random()` for any repository name; the system health tool does the same for latency, and model training for accuracy. The headline "2.49x to 7.47x" attention speedup matches a line that sets the speedup to 2.49 plus a random number times 4.98. A warning that the tools call no API sits in a source comment, which the calling agent never sees. `tw.py lint` reads tests, so it had nothing to say about any of this. The new check was scored on files from other repositories whose lines were labelled before the first run; it is precise and misses many, as its docstring says.
 - Track: subject
 - Sources: https://github.com/ishandutta2007/claude-agent-orchestration (commit 0bb750b: v3/@claude-flow/cli/src/mcp-tools/github-tools.ts, system-tools.ts, neural-tools.ts; v3/@claude-flow/swarm/src/attention-coordinator.ts; v3/implementation/adrs/ADR-STATUS-SUMMARY.md)
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
+
+### R-20261222-6 · 2026-12-22 · A restore that only runs when the process lives
+- Summary: thermalctl (Rust, MIT, one release) changes clock and power limits and writes the way back to a file, which the next start replays after a crash or a power cut. `oldfail` had the same exposure: it held the fix in memory only while the old code was in place, so a kill at that moment lost uncommitted work, and the next run took the old code for the fix and reported the files as restored. Read in thermalctl's source: it writes its file after the change, not before as its comment says, and deletes it even when the undo failed. `undo.py` does both the other way round, and like thermalctl allows one run at a time: two overlapping runs took each other's old code for the fix.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/thermalctl/tree/f4800995d08e418b1b94bd078341ac788e805508 (src/config.rs, src/control.rs)
+- Magnitude: 0.4
+- Applied: undo.py, `oldfail --restore`, tests/test_undo.py
 
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
