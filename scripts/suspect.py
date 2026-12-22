@@ -199,11 +199,12 @@ def main(a):
                "no test failed" if found else "the command ran no pytest test")
         print("suspect: %s\n%s" % (why, r.stdout.decode("utf-8", "replace").strip()[-600:]), file=sys.stderr)
         return 2
+    top = a.top if a.top > 0 else None
     if a.json:
-        print(json.dumps({"failing": bad, "passing": good, "functions": rows[:a.top] if a.top else rows}, indent=2))
+        print(json.dumps({"failing": bad, "passing": good, "functions": rows[:top]}, indent=2))
         return 0
     print("%d failing and %d passing tests; the failing ones ran %d functions. Read these first:" % (bad, good, len(rows)))
-    for x in rows[:a.top or None]:
+    for x in rows[:top]:
         print("  %.2f  %s:%d  %s  (line %s: %d failing, %d passing)" % (x["score"], x["file"], x["line"], x["function"], spans(x["lines"]), x["failing"], x["passing"]))
     if good <= FEW:
         print("few passing tests to compare with, so this order says little: run more tests of the same area along")

@@ -95,6 +95,7 @@ class Suspect(unittest.TestCase):
         self.assertIn("  1.00  shop.py:8  discount  (line 10: 1 failing, 0 passing)", out)
         self.assertNotIn("Cart", out)
         self.assertIn("few passing tests", out)
+        self.assertEqual([len(self.rows("--top", n)["functions"]) for n in ("0", "-1", "2")], [4, 4, 2])
 
     def test_a_script_that_the_test_starts_is_seen(self):
         self.file("own/sitecustomize.py", "import builtins\nbuiltins.here_first = 1\n")       # still runs, ours only comes before it
