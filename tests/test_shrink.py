@@ -112,8 +112,13 @@ class Method(unittest.TestCase):
         self.assertEqual(shrink.signature(1, short, "func"), (1, "ZeroDivisionError", "src/m.py f", "E   ZeroDivisionError: division by zero\n"))
         self.assertEqual(shrink.signature(1, "t.py:2: in test_b\n    assert a == b\nE   assert <A 0x1f2e> == 2\nE    +  where\n1 failed\n", "func")[1:],
                          ("", "t.py test_b", "E   assert <A 0x> == 2\nE    +  where\n"))
+        for path in ("my tests/t \u00fc.py", "C:/a b/t.py"):
+            blank = path + ":4: in test_a\n    f(0)\nE   ValueError: a blank, see x y.py:7: here\n1 failed in 0.06s\n"
+            self.assertEqual(shrink.signature(1, blank)[:3], (1, "ValueError", path + " 4"))
         node = "/x/a.js:2\n  y.z\n\nTypeError: no z\n    at one (/x/a.js:2:5)\n    at two (/x/b.js:7:1)\n"
         self.assertEqual(shrink.signature(1, node), (1, "TypeError", "/x/a.js 2", "TypeError: no z"))
+        module = "node:internal/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: 1 == 2\n    at file:///x/a.mjs:2:8\n"
+        self.assertEqual(shrink.signature(1, module)[:3], (1, "AssertionError", "file:///x/a.mjs 2"))
         net = "Unhandled exception. System.FormatException: bad\n   at App.Parse(String s) in /x/P.cs:line 12\n   at App.Main()\n"
         self.assertEqual(shrink.signature(-1, net)[:3], (-1, "System.FormatException", "/x/P.cs 12"))
         self.assertEqual(shrink.signature(-1, net.replace(" in /x/P.cs:line 12", ""))[:3], (-1, "System.FormatException", "App.Parse"))
@@ -127,6 +132,10 @@ class Method(unittest.TestCase):
         self.assertEqual(shrink.signature(1, a)[:3], shrink.signature(1, a.replace("3,7", "5,2").replace("ts:3", "ts:5"))[:3])
         self.assertEqual(shrink.signature(3, "reading\n2 of 7 done\n"), (3, "", "# of # done", "2 of 7 done"))
         self.assertEqual(shrink.signature(3, ""), (3, "", "", ""))
+        for a, b in (("1 failed in 0.06s", "1 failed in 12.1s"), ("1 failed in 0.98s", "1 failed in 2s"), ("FAIL x 12ms", "FAIL x 9ms"), ("took 1,204.5 s", "took 3 s")):
+            self.assertEqual(shrink.signature(1, "F\n" + a)[:3], shrink.signature(1, "F\n" + b)[:3])       # how long it ran is no part of a failure
+        for a, b in (("exit E404", "exit E500"), ("in 3s", "in 3 steps")):
+            self.assertNotEqual(shrink.signature(1, a)[:3], shrink.signature(1, b)[:3])
 
 
 class Input(Folder):

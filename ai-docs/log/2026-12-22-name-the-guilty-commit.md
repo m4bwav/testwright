@@ -53,7 +53,7 @@ The regressions are those of [the day's other build](2026-12-22-narrow-a-failure
 | | `tw.py bisect --good` with the last good release | 9 | 0 | 2 | 0 | 9.7 |
 | | `tw.py bisect --bring tests`, no good version given | 9 | 1 | 1 | 0 | 11.6 |
 
-The held-out packages were searched after the method was fixed: 179 bugs of eight packages, 11 regressions in four of them (none in parse, cachetools, python-pathspec and humanize). After that run only the wording of the report was changed. The script in the second line of each set knows which test files the fix touched. Somebody who writes a test today knows that too, but has to write the script.
+The held-out packages were searched after the method was fixed: 179 bugs of eight packages, 11 regressions in four of them (none in parse, cachetools, python-pathspec and humanize). After that run the method stayed as it was. The wording of the report changed, and the faults named at the end of this page were repaired; the answers in all 49 cases are the same as before. The script in the second line of each set knows which test files the fix touched. Somebody who writes a test today knows that too, but has to write the script.
 
 - What plain `git bisect run` named in the first set: the first commit after the good release 26 times, the commit with the new test itself 6 times. In the held-out set the first or second commit after the good release, all 8 times.
 - "Earlier break": the test broke, was repaired, and broke again, and the search jumped over the time in between. The commit is a real break, but not the one that matters today. So the report says how many later versions were tried, and what to do when the commit does not explain the failure. One more look into the widest or the newest gap was considered and dropped: it costs every search a run, and in mistune the good stretch was two commits wide.
@@ -65,3 +65,17 @@ The held-out packages were searched after the method was fixed: 179 bugs of eigh
 ## Installed packages
 
 After `pip install -e .` the tests of a temporary worktree import the package from the user's own folder. Tried with setuptools, hatchling and a package without a src folder. With the checkout in front in PYTHONPATH `bisect` names the right one of 30 commits in 8 runs. Without that line it named the first commit and said that it is not sure. Also right: `node --test` with a linked node_modules (without it: not sure, and the missing module is shown) and a .NET xUnit project (6 runs).
+
+## The tests of the tool
+
+59 mistakes were put by hand into `scripts/guilty.py` and the two places of `scripts/shrink.py` that it uses, one at a time. The tests catch all of them. The first run, with 61, let 8 live:
+
+- Two were guards that never apply. They are gone.
+- One removed `--first-parent` from `git diff-tree -m`, and nothing changed. So the option had never worked: for a merge the report listed the files of both sides, some of them twice. Now it lists what the merge brought in.
+- Five had no check yet and have one now.
+
+The same tests on Linux found another fault: a stack trace of Node.js names files as `file:///...`, and there the start of it stayed behind, so a failure on another line of the test counted as the same one.
+
+## The independent check
+
+Another session tried odd inputs first and found five faults: an open `git bisect` of the user, a blank in the name of the test's folder, quotes in the name of a test, a `--setup` that fails at once, `--bring .`. Each has a test now that fails on the code before. Two of them gave a wrong commit or a needless "not sure": in parso the test `test_roundtrip[f"""foo]` was not taken along, and with the repair the guilty commit is named and sure.

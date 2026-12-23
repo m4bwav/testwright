@@ -25,10 +25,10 @@ import time
 from pathlib import Path
 
 KIND = re.compile(r'^(?:E )?\s*(?:Unhandled exception\. |Uncaught |Exception in thread "[^"]*" )?'
-                  r"([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)
+                  r"(?!triggerUncaught)([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)        # Node.js shows a line of its own first
 # Python and pytest name the deepest call last. JavaScript, .NET and Java name it first.
 LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>\S+))?'),
-        re.compile(r"^(?P<file>\S+\.py):(?P<line>\d+): (?:in )?(?P<func>\w+)", re.M)]
+        re.compile(r"^(?!E )(?P<file>\S.*?\.py):(?P<line>\d+): (?:in )?(?P<func>\w+)", re.M)]
 FIRST = [re.compile(r"^\s+at (?:(?P<func>.+?) \()?(?P<file>\S.*?):(?P<line>\d+):\d+\)?\s*$", re.M),
          re.compile(r"^\s+at (?P<func>.+?)\(.*?\)(?: in (?P<file>.+?):line (?P<line>\d+))?\s*$", re.M)]
 GOES_ON = re.compile(r"\s*([)\]}]|</|(end|else|elif|except|finally|catch)\b)")
@@ -56,7 +56,7 @@ def signature(code, out, by="line"):
                         re.sub(r"\b0x[0-9a-fA-F]+", "0x", said[0]))
     lines = [x.strip() for x in out.splitlines() if x.strip()] or [""]
     said = next((x for x in lines if SAYS.search(x)), lines[-1])
-    return code, "", re.sub(r"\b\d+\b|'[^']*'|\"[^\"]*\"", "#", said), said
+    return code, "", re.sub(r"\b\d+(?:[.,:]\d+)*(?: ?m?s)?\b|'[^']*'|\"[^\"]*\"", "#", said), said
 
 
 def leash():
@@ -139,7 +139,7 @@ class Probe:
 
     def start(self, candidate):
         self.want, self.best = self.outcome(candidate), candidate
-        if self.want is None:
+        if not self.want:       # it passes, or it cannot be tried
             return False
         self.first = self.said.get(hash(candidate), "")
         again = self.outcome(candidate)

@@ -28,7 +28,7 @@ LIKE, PASSES, OTHER, UNTRIED = "fails like now", "passes", "fails in another way
 
 def between(new, old):
     """The next commit to try when the one `new` back fails and the one `old` back does not"""
-    return min(old - 1, max(new + 1, int(math.sqrt((new + YOUNG) * (old + YOUNG)) - YOUNG) + 1))
+    return math.isqrt((new + YOUNG) * (old + YOUNG)) - YOUNG + 1
 
 
 def checkout_path(folder):
@@ -47,9 +47,9 @@ def brought(cmd, repo, top, has, ignores):
     try:
         words = shlex.split(_slash(cmd))
     except ValueError:
-        words = _slash(cmd).split()
+        words = re.split(r"[\s\"']+", _slash(cmd))      # a quote inside a name: "test_x.py::test_y[f"""a]"
     out = []
-    for word in (w.split("::")[0].rstrip("/") for w in words):
+    for word in (w.split("::")[0] for w in words):
         path = Path(os.path.abspath(repo / word))
         path = next((p for p in (path, *(path.with_name(path.name + end) for end in (".exe", ".cmd") if os.name == "nt" and path.name)) if p.exists()), None)
         if not word or not path or path == repo:
@@ -97,15 +97,15 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         if setup:
             out, code = shrink.run(setup, where, timeout, env)
             if code != 0:
-                return out, None
+                return "the setup command failed: " + out, None
         out, code = shrink.run(cmd, where, limit, env)
-        for path in (str(where), where.as_posix()):
+        for path in (where.as_uri(), str(where), where.as_posix()):         # Node.js prints file:///...
             out = out.replace(path + os.sep, "").replace(path + "/", "")
         return out, code
 
     def place(file):
         """A test that came along is the same everywhere, so there the line says where it failed. In the source lines move."""
-        path = _slash(os.path.normpath(os.path.join(where.relative_to(tree), file.replace("file:///", ""))))
+        path = _slash(os.path.normpath(os.path.join(where.relative_to(tree), file)))
         return "line" if any((path + "/").startswith(b + "/") for b in bring) else "func"
 
     def state(commit):
@@ -120,19 +120,22 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
     def first(hi, lo, broken):
         """The oldest commit up to hi that is broken, when none of lo is. git names the one that halves the rest."""
         while True:
-            c = ask("rev-list", "--bisect", hi, *("^" + x for x in lo))
+            c = "".join(re.findall("bisect_rev='(.*)'", ask("rev-list", "--bisect-vars", hi, *("^" + x for x in lo))))      # --bisect adds the marks of a `git bisect` still open
             if c in ("", hi):
                 return hi
             hi, lo = (c, lo) if broken(state(c)) else (hi, lo + [c])
 
+    def parents(commit):
+        return ask("rev-list", "--parents", "-n", "1", commit).split()[1:]
+
     def before(commit):
         """Its parent; the one that passes, when a merge has several"""
-        parents = ask("rev-list", "--parents", "-n", "1", commit).split()[1:]
-        return next((p for p in parents if state(p) == PASSES), parents[0] if parents else None)
+        ps = parents(commit)
+        return next((p for p in ps if state(p) == PASSES), ps[0] if ps else None)
 
     def about(commit):
         date, subject = ask("log", "-1", "--format=%cs%x01%s", commit).split("\x01", 1)
-        files = ask("diff-tree", "-r", "-m", "--first-parent", "--root", "--no-commit-id", "--name-only", commit).splitlines()
+        files = ask("diff-tree", "-r", "--root", "--no-commit-id", "--name-only", *parents(commit)[:1], commit).splitlines()     # of a merge, what it brought in
         return {"commit": commit, "date": date, "subject": subject, "state": tried[commit], "says": said[commit], "files": files}
     try:
         top = Path(must(repo, "rev-parse", "--show-toplevel").decode("utf-8", "replace").strip()).resolve()
@@ -144,6 +147,8 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         for path in bring:
             if path.startswith(".."):
                 raise ValueError("%s is outside the repository, so it stays the same anyway" % path)
+            if path.split("/")[0] in (".", ".git"):
+                raise ValueError("--bring %s would make every version the same: name the tests" % path)
             files = [path]
             if (top / path).is_dir():       # without what git ignores: build output, node_modules
                 files = [f for f in must(top, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", path).decode("utf-8", "replace").split("\0") if (top / f).is_file()]
@@ -153,7 +158,8 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         must(top, "worktree", "add", "--detach", "-q", str(tree), start)
         probe = shrink.Probe(attempt, match, 1000, timeout, place)
         if not probe.start(start):
-            raise ValueError("%s %s. Edits that are not committed do not count, except in the tests that --cmd or --bring names"
+            raise ValueError("%s cannot be tried: %s" % (bad, probe.out.strip()[-300:]) if probe.want is False else
+                             "%s %s. Edits that are not committed do not count, except in the tests that --cmd or --bring names"
                              % (bad, "does not print what --match asks for" if match else "passes"))
         tried[start], said[start] = LIKE, probe.words(probe.want)
         base = ask("merge-base", version(good), start) if good else None
