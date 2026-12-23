@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 import tw  # noqa: E402
 
 PYTEST = '"%s" -m pytest -q -p no:cacheprovider ' % sys.executable
-HEAD = "import sys, unittest, pytest\nNEW = False\n\n\ndef load():\n    return []\n\n\ndef see(rows):\n    for r in rows:\n        assert r\n\n\n"
+HEAD = "import sys, unittest, pytest\nNEW = False\n\n\ndef load():\n    return []\n\n\ndef see(rows):\n    for r in rows:\n        assert r\n\n\nclass Tool:\n    def test_own_name(self, rows):\n        for r in rows:\n            assert r\n\n\n"
 # name: (body, what is said about it: None, or whether the test checks something else, and the reason)
 CASES = {
     "loop": ("for r in load():\n    assert r['name']", (False, "the loop in line 2 has nothing to go through")),
@@ -30,9 +30,16 @@ CASES = {
     "no_tool": ("try:\n    open('nope')\nexcept OSError:\n    pass\nelse:\n    assert load() == 1", (False, "the block of line 2 is left before it")),
     "partly": ("rows = load()\nassert rows == []\nfor r in rows:\n    assert r", (True, "the loop in line 4 has nothing to go through")),
     "helped": ("see([1])\nfor r in load():\n    assert r", (True, "the loop in line 3 has nothing to go through")),
+    "fail": ("if load():\n    pytest.fail('x')\nfor r in load():\n    assert r", (True, "the loop in line 4 has nothing to go through")),
+    "word": ("conversions = load()\nif conversions:\n    assert conversions[0]", (False, "`conversions` in line 3 is never true")),
     # nothing to say
+    "own_name": ("Tool().test_own_name([])\nassert load() == []", None),
+    "all_and_more": ("assert load() == [] and all(r for r in load())", None),
+    "has": ("if getattr(sys, 'nope', None):\n    assert load() == 1\nif not hasattr(sys, 'nope'):\n    return\nassert load() == 1", None),
     "good": ("assert (\n    len(load())\n    == 0\n), 'x'\nassert all(x for x in [1])", None),
     "all_once": ("for rows in ([1], []):\n    assert all(rows)", None),
+    "all_as_before": ("it = iter([1, 0, 2])\nassert not all(it)\nassert list(it) == [2]\nassert all([]) is True and all([0]) is False and all([1, 'a']) is True\n"
+                      "with pytest.raises(TypeError):\n    all(3)", None),
     "no_such": ("assert not any(r < 0 for r in load())", None),
     "machine": ("if sys.platform.startswith('nope'):\n    assert load() == 1\nassert load() == []", None),
     "flag": ("if NEW:\n    assert load() == 1\nassert load() == []", None),
@@ -85,30 +92,36 @@ class Idle(unittest.TestCase):
                 self.assertEqual((row["line"], row["checked"], [x["why"] for x in row["idle"]]), (start, checked, [reason]), name)
 
     def test_cases_of_one_test_count_together(self):
-        text = HEAD + ("@pytest.mark.parametrize('n', [1, 0])\ndef test_n(n):\n    if n:\n        assert n == 1\n\n\n"
+        text = HEAD + ("@pytest.mark.parametrize('n', [1, 0])\ndef test_n(n):\n    if n:\n        assert n == 1\n\f\n\n"
                        "@pytest.mark.parametrize('n', [0, 2])\ndef test_never(n):\n    if n == 1:\n        assert n\n\n\n"
                        "class T(unittest.TestCase):\n    def test_pairs(self):\n        for a, b in zip(load(), [1]):\n            self.assertEqual(a, b)\n")
         code, out, _ = self.idle(text)
         self.assertEqual(code, 1)
         self.assertNotIn("test_n ", out)
-        self.assertIn("test_it.py:21  test_never  CHECKS NOTHING\n    line 23: assert n  (`n == 1` in line 22 is never true)\n", out)
+        self.assertIn("test_it.py:27  test_never  CHECKS NOTHING\n    line 29: assert n  (`n == 1` in line 28 is never true)\n", out)
         self.assertIn("T.test_pairs  CHECKS NOTHING", out)
         self.assertIn("5 passing tests; 2 test functions check nothing although they hold an assertion, 0 more hold one that never ran", out)
 
-    def test_all_still_answers_as_before(self):
-        text = HEAD + ("def test_all():\n    it = iter([1, 0, 2])\n    assert not all(it)\n    assert list(it) == [2]\n    assert all([]) is True and all([0]) is False and all([1, 'a']) is True\n"
-                       "    with pytest.raises(TypeError):\n        all(3)\n")
-        self.assertEqual(self.idle(text)[0], 0)
+    @unittest.skipIf(sys.version_info < (3, 10), "match came with Python 3.10")
+    def test_match_and_a_fault_of_ours(self):
+        text = HEAD + ("def test_a():\n    match 1:\n        case int():\n            assert load() == []\n        case str():\n            assert load() == 1\n\n\n"
+                       "def test_b():\n    match load():\n        case [x]:\n            assert x\n")
+        code, out, _ = self.idle(text)
+        self.assertEqual((code, "test_a " in out), (1, False))
+        self.assertIn("test_b  CHECKS NOTHING\n    line 31: assert x  (the case in line 30 never comes)\n2 passing", out)
+        for faults, want, said in (([OSError("oh"), "so"], 1, "assert x  (so)\n2 passing"), (OSError("oh"), 2, "could not judge test_it.py:28 test_b (OSError: oh)")):
+            with mock.patch("idle.why", side_effect=faults):
+                code, out, _ = self.idle(text)
+            self.assertEqual((code, said in out, "could not judge test_it.py:20 test_a (OSError: oh)" in out), (want, True, True), out)
 
     def test_exit_codes(self):
-        code, out, _ = self.idle("def test_a():\n    assert 1 + 1 == 2\n")
-        self.assertEqual((code, out), (0, "1 passing tests; 0 test functions check nothing although they hold an assertion, 0 more hold one that never ran\n"))
-        code, out, err = self.idle("def test_a():\n    assert 1 == 2\n")
-        self.assertEqual((code, out), (2, ""))
-        self.assertIn("no test passed", err)
-        code, out, err = self.idle("", cmd='"%s" -c "print(1)"' % sys.executable)
-        self.assertEqual((code, out), (2, ""))
-        self.assertIn("the command ran no pytest test", err)
+        some = "import pytest\n\n\n@pytest.mark.parametrize('n', [0, 1, 2])\ndef test_a(n):\n    if n == 2:\n        assert n\n    assert n != 1\n"
+        for text, args, want, said in ((some, "", 0, "2 passing tests; 0 test functions check nothing although they hold an assertion, 0 more hold one that never ran\n"),
+                                       (some, "-x", 1, "is never true)\n1 passing"), (some, "-x", 1, "left tests out"), (some, "-k 0", 1, "left tests out"),
+                                       ("def test_a():\n    assert 1 == 2\n", "", 2, "no test passed"), ("", None, 2, "the command ran no pytest test")):
+            code, out, err = self.idle(text, cmd='"%s" -c "print(1)"' % sys.executable if args is None else PYTEST + "test_it.py " + args)
+            self.assertEqual((code, bool(out), said in out + err), (want, want < 2, True), (args, out, err))
+            self.assertEqual("left tests out" in out, args in ("-x", "-k 0"))
 
 
 if __name__ == "__main__":

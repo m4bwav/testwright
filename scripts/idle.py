@@ -4,10 +4,9 @@
 A hardware prover that finds `a implies b` true also asks whether `a` ever happened: if not, the proof says nothing.
 A test has the same hole. An assertion in a loop over an empty list, under a condition that is never true or behind an
 early `return` is skipped, and the test is green. So every test runs once with its lines recorded (the recorder of
-suspect.py), and the assertions of a passing test are held against the lines that ran.
-
-`all(...)` over nothing is true as well, on a line that does run. For that this file is a second pytest plugin: it
-notes which `all` calls of a test ever saw an item. Not so `not any(...)`: "no such warning" is right about no warnings.
+suspect.py), and the assertions of a passing test are held against the lines that ran. `all(...)` over nothing is true
+on a line that does run: for that this file is a second pytest plugin, which notes the `all` calls that ever saw an item.
+Not so `not any(...)`: "no such warning" is right about no warnings.
 """
 import ast
 import json
@@ -20,17 +19,16 @@ from pathlib import Path
 CHECK = re.compile(r"^_*(assert|check|verify|expect|validate)|^(raises|warns|deprecated_call)$", re.I)
 SURE = re.compile(r"^_*assert|^(raises|warns|deprecated_call)$", re.I)      # only these are reported, the others count when they ran
 # A condition about the machine, the version or what is installed: the other side of it runs elsewhere.
-PLACE = re.compile(r"\bsys\.|\bos\.name|platform|version|environ|implementation|\bPY|WIN|LINUX|MAC|DARWIN|HA[SV]E?_|\bCI\b|\bwhich\(|find_spec|installed|available")
+PLACE = re.compile(r"\bsys\.|\bos\.name|platform|(?<![a-z])version|environ|implementation|\bPY|WIN|LINUX|MAC|DARWIN|HA[SV]E?_|\bCI\b|\bwhich\(|find_spec|installed|available")
 ABSENT = re.compile("ImportError|ModuleNotFound")
+LEFT_OUT = re.compile(r"\d deselected\b|!! .*(stopping after|Interrupted)")     # what pytest prints
+SETUP = json.loads(os.environ.get("TESTWRIGHT_SUSPECT") or "null")       # of suspect.py, in the process of pytest
 
 
 # ---------- in the process of pytest ----------
 def pytest_configure(config):
     import builtins
-    setup, real = json.loads(os.environ.get("TESTWRIGHT_SUSPECT") or "null"), all
-    if not setup:
-        return
-    spots, log = set(), os.path.join(setup[1], "empty-%d.txt" % os.getpid())
+    real, spots, log = all, set(), os.path.join(SETUP[1], "empty-%d.txt" % os.getpid())
 
     def seen(iterable, /):
         caller = sys._getframe(1)
@@ -55,20 +53,22 @@ def empties(folder, root):
     """{(file, line)} of the `all` calls that never saw an item"""
     seen, base = {}, os.path.realpath(root) + os.sep
     for log in Path(folder).glob("empty-*.txt"):
-        for f, n, some in map(json.loads, log.read_text(encoding="utf-8").splitlines()):
+        for f, n, some in (json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x[-1:] == "]"):    # else cut off by --timeout
             spot = os.path.realpath(f)[len(base):].replace(os.sep, "/"), n
             seen[spot] = seen.get(spot, False) or some
     return {spot for spot, some in seen.items() if not some}
 
 
 def check(node):
-    """(its lines, whether it surely is an assertion) of a statement that checks something. `assert False` and
-    `assertTrue(False)` are there to stay idle."""
+    """(its lines, whether it surely is an assertion, whether that is an `all(...)` and nothing else) of a statement that
+    checks something. `assert False` and `assertTrue(False)` are there to stay idle."""
     def name(call):
         f = getattr(call.value if isinstance(call, ast.Await) else call, "func", None)
         return getattr(f, "attr", getattr(f, "id", ""))
     if isinstance(node, ast.Assert):
-        return None if isinstance(node.test, ast.Constant) and not node.test.value else (range(node.lineno, node.end_lineno + 1), True)
+        return None if isinstance(node.test, ast.Constant) and not node.test.value else (range(node.lineno, node.end_lineno + 1), True, name(node.test) == "all")
+    if isinstance(node, ast.If):        # `if wrong: pytest.fail()` has checked when its condition ran
+        return (range(node.lineno, node.test.end_lineno + 1), False, False) if any(name(getattr(x, "value", None)) == "fail" for x in node.body) else None
     if isinstance(node, (ast.With, ast.AsyncWith)):
         calls, last = [i.context_expr for i in node.items], node.items[-1].context_expr.end_lineno
     elif isinstance(node, (ast.Expr, ast.Assign, ast.Return)):
@@ -78,11 +78,12 @@ def check(node):
     if any(re.fullmatch("assert_?(true|false)", name(c), re.I) and c.args and isinstance(c.args[0], ast.Constant) for c in calls):
         return None
     sure = any(SURE.search(name(c)) for c in calls)
-    return (range(node.lineno, last + 1), sure) if sure or any(CHECK.search(name(c)) for c in calls) else None
+    whole = any(name(x) == "all" for c in calls for x in getattr(c, "args", [])[:1])
+    return (range(node.lineno, last + 1), sure, whole) if sure or any(CHECK.search(name(c)) for c in calls) else None
 
 
 def functions(path):
-    """[{name, line, body: its lines, local: names it sets, checks: [(lines, sure, nodes from the function down to it)]}]"""
+    """[{name, line, body: its lines, local: names it sets, checks: [(what check() says, nodes from the function down to it)]}]"""
     out = []
 
     def walk(node, name, way):
@@ -99,7 +100,7 @@ def functions(path):
         with warnings.catch_warnings():     # an old escape in somebody's string is not our business
             warnings.simplefilter("ignore")
             walk(ast.parse(Path(path).read_bytes()), "", [])
-    except (OSError, SyntaxError, ValueError):
+    except (OSError, SyntaxError, ValueError, RecursionError):
         pass
     return out
 
@@ -116,14 +117,15 @@ def why(way, lines, local):
     def elsewhere(x):
         if isinstance(x, ast.Try):
             return any(h.type and ABSENT.search(ast.dump(h.type)) for h in x.handlers)
-        names = [n for n in ast.walk(x.test) if isinstance(n, (ast.Name, ast.Call))] if isinstance(x, ast.If) else []
-        flag = names and not any(isinstance(n, ast.Call) or n.id in local for n in names)       # set outside the test
-        return flag or isinstance(x, ast.If) and PLACE.search(ast.unparse(x.test))
+        test = x.test if isinstance(x, ast.If) else getattr(x, "subject", None)     # the latter of a `match`
+        names = [n for n in ast.walk(test) if isinstance(n, (ast.Name, ast.Call))] if test else []
+        ours = any(n.id in local if isinstance(n, ast.Name) else getattr(n.func, "id", "") not in ("hasattr", "getattr") for n in names)
+        return names and not ours or test and PLACE.search(ast.unparse(test))       # not ours: set outside the test
     for up, node in zip(way, way[1:]):
         field, block = next((f, v) for f, v in ast.iter_fields(up) if isinstance(v, list) and node in v)
+        if field == "handlers" and not ran(node) and checks(up.body) or field == "cases" and not ran(*node.body) and (elsewhere(up) or checks(block)):
+            return None         # try: assert this, except AssertionError: assert that; or another case of a `match`
         if field in ("handlers", "cases") or ran(node):
-            if field == "handlers" and not ran(node) and checks(up.body):
-                return None         # try: assert this, except AssertionError: assert that
             continue
         if elsewhere(up):
             return None
@@ -137,23 +139,26 @@ def why(way, lines, local):
             return "no exception comes to line %d" % up.lineno
         if isinstance(up, (ast.For, ast.AsyncFor, ast.While)):
             return "the loop in line %d has nothing to go through" % up.lineno if field == "body" else None
-        return "%s() is never called" % up.name if hasattr(up, "name") else "the block of line %d is left before it" % up.lineno
-    return None
+        return ("the case in line %d never comes" % up.pattern.lineno if hasattr(up, "pattern") else
+                "%s() is never called" % up.name if hasattr(up, "name") else "the block of line %d is left before it" % up.lineno)
 
 
 def find(root, found, empty):
-    """[{file, line, test, checked: whether it checks anything, idle: [{line, code, why}]}] of the tests that pass"""
+    """[{file, line, test, checked: whether it checks anything, idle: [{line, code, why}]}] of the tests that pass, and
+    [what went wrong] with those that could not be judged"""
     import tw
     files, rows = {}, {}
     for name, test in found.items():
-        by, mine, helped = {}, [], False
+        by, mine, helped, own = {}, [], False, re.sub(r"(?s)\[.*", "", name).split("::")[1:]
         for f, n in test["lines"]:
             by.setdefault(f, set()).add(n)
         for f, lines in by.items():
-            if tw.TEST_FILE.match(f.rsplit("/", 1)[-1]) or re.search(r"(^|/)(tests?|testing)/|(^|/)conftest\.py$", f):
+            if tw.TEST_FILE.match(f.rsplit("/", 1)[-1]) or re.search(r"(^|/)(tests?|testing)/|(^|/)(conftest|[^/]*(helper|test_?util)[^/]*)\.py$", f):
                 files[f] = files.get(f) or functions(Path(root) / f)
+                exact = len(own) < 2 or any(t["name"].split(".") == own for t in files[f])      # else inherited from another class
                 for t in files[f]:
-                    if lines.intersection(t["body"]) and t["name"].rpartition(".")[2] == re.sub(r"(?s)\[.*", "", name).rpartition("::")[2]:
+                    at = t["name"].split(".")
+                    if lines.intersection(t["body"]) and (at == own if exact else at[1:] and at[-1] == own[-1]):
                         mine.append(rows.setdefault((f, t["line"]), {"test": t, "lines": set(), "passed": False, "helped": False}))
                         mine[-1]["lines"] |= lines
                     elif any(lines.intersection(c[0]) for c in t["checks"]):
@@ -161,20 +166,23 @@ def find(root, found, empty):
         for row in mine:        # all cases of a test together: one of them may well skip an assertion
             row["passed"] |= test["outcome"] == "passed"
             row["helped"] |= helped
-    out = []
+    out, lost = [], []
     for (f, line), row in sorted(rows.items()):
-        code, idle, checked = (Path(root) / f).read_text(encoding="utf-8", errors="replace").splitlines(), [], row["helped"]
-        for at, sure, way in row["test"]["checks"]:
-            hollow = any((f, n) in empty for n in at)
-            if row["lines"].intersection(at) and not hollow:
-                checked = True
-                continue
-            reason = "all() has nothing to go through" if hollow else sure and why(way, row["lines"], row["test"]["local"])
-            if reason:
-                idle.append({"line": at[0], "code": code[at[0] - 1].strip()[:100], "why": reason})
+        idle, checked = [], row["helped"]
+        try:
+            code = (Path(root) / f).read_text(encoding="utf-8", errors="replace").split("\n")      # splitlines() counts a form feed too
+            for at, sure, whole, way in row["test"]["checks"]:
+                hollow = whole and any((f, n) in empty for n in at)
+                fine = row["lines"].intersection(at) and not hollow
+                checked = checked or bool(fine)
+                reason = "all() has nothing to go through" if hollow else sure and not fine and why(way, row["lines"], row["test"]["local"])
+                if reason:
+                    idle.append({"line": at[0], "code": code[at[0] - 1].strip()[:100], "why": reason})
+        except Exception as e:      # a fault of ours in one test: the others keep their report
+            lost.append("could not judge %s:%d %s (%s: %s)" % (f, line, row["test"]["name"], type(e).__name__, e))
         if row["passed"] and idle:
             out.append({"file": f, "line": line, "test": row["test"]["name"], "checked": checked, "idle": idle})
-    return sorted(out, key=lambda r: r["checked"])
+    return sorted(out, key=lambda r: r["checked"]), lost
 
 
 def main(a):
@@ -186,11 +194,13 @@ def main(a):
     if not passed:
         print("idle: %s\n%s" % ("no test passed" if found else suspect.nothing(said), said.strip()[-600:]), file=sys.stderr)
         return 2
-    rows = find(root, found, empty)
-    note = "stopped after %g s (--timeout): the tests after that are missing here" % a.timeout if code == "timeout" else ""
+    rows, lost = find(root, found, empty)
+    note = "\n".join(["stopped after %g s (--timeout): the tests after that are missing here" % a.timeout] * (code == "timeout")
+                     + ["-x, -k or the like left tests out: one of them may run what is listed here"] * bool(LEFT_OUT.search(said)) + lost)
+    end = 1 if rows else 2 if lost else 0
     if a.json:
         print(json.dumps(dict({"passing": passed, "tests": rows}, **{"note": note} if note else {}), indent=2))
-        return 1 if rows else 0
+        return end
     for r in rows:
         print("%s:%d  %s  %s" % (r["file"], r["line"], r["test"], "some assertions never ran" if r["checked"] else "CHECKS NOTHING"))
         for x in r["idle"]:
@@ -198,4 +208,4 @@ def main(a):
     bare = sum(not r["checked"] for r in rows)
     print("%d passing tests; %d test functions check nothing although they hold an assertion, %d more hold one that never ran%s"
           % (passed, bare, len(rows) - bare, "\n" + note if note else ""))
-    return 1 if rows else 0
+    return end
