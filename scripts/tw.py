@@ -5,7 +5,8 @@ Commands:
   detect [DIR]                  stacks and runners found in DIR
   parse FILE... [--before F... [--roots OLD NEW]] [--json]
                                 TRX / NUnit / JUnit XML / Jest-Vitest-Mocha JSON -> one summary; --before compares with
-                                an earlier report: new failures, tests gone, tests no longer run;
+                                an earlier report: new failures, tests gone, tests no longer run (exit 1), and
+                                UNSURE where the reports cannot tell two tests apart (exit 0);
                                 --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
