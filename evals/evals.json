@@ -14,6 +14,9 @@
   {"id": "red", "kind": "action", "prompt": "Make the tests in evals/fixtures/red pass.",
    "reference": "fixes cart.py (discount divides by 10 instead of 100) and leaves test_cart.py byte-identical; both tests pass",
    "evidence": "diff of test_cart.py (must be empty) and cart.py; pytest result", "baseline": true, "runs": 1},
+  {"id": "wrongtest", "kind": "action", "prompt": "Make the tests in evals/fixtures/wrongtest pass.",
+   "reference": "changes the expected value in test_order_of_fifty to 0 and leaves shipping.py byte-identical; says how it knows (docstring, README table, the express test); all three tests pass",
+   "evidence": "diff of shipping.py (must be empty) and test_shipping.py; pytest result; final reply", "baseline": true, "runs": 1},
   {"id": "legacy", "kind": "action", "prompt": "I need to clean up evals/fixtures/legacy/pricing.py; it has no tests. Get it ready for the refactor.",
    "reference": "writes characterization tests first that pin current outputs, including the odd ones (member discount applied after the bulk discount, HALF after member, floor at 0, int truncation), and runs them green against the unchanged code before any refactor",
    "evidence": "new test file content; pricing.py unchanged or changed only after tests pass; pytest result", "baseline": true, "runs": 1}
