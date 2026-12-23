@@ -294,6 +294,14 @@ class Cli(unittest.TestCase):
         before["passes"][0]["fullTitle"] = after["passes"][0]["fullTitle"] = "user u"
         self.assertEqual(self.judge(before, after)[0], 1)  # the `describe` of the hook went away with its tests
 
+    def test_a_hook_in_mocha_junit_reporter(self):
+        def mocha(*titles):
+            return '<testsuites><testsuite file="/w/a.js">' + "".join(
+                f"<testcase classname={quoteattr(t)} name={quoteattr(f'{d} {t}')}>{BODY['failed'] if 'hook' in t else ''}</testcase>" for d, t in titles) + "</testsuite></testsuites>"
+        hook, other = ("cart", '"before all" hook for "t"'), ("user", "u")
+        for after, code in (((other, ("cart", "t")), 0), ((other,), 1), ((other, hook), 0)):
+            self.assertEqual(self.judge(mocha(other, hook), mocha(*after), ".xml")[0], code, after)
+
     def test_json_of_another_kind_is_not_a_green_run(self):
         p = Path(self.tmp.name) / "other.json"
         p.write_text(json.dumps({"testsuites": [{"name": "S", "failures": 1}]}), encoding="utf-8")

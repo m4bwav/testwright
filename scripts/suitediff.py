@@ -94,8 +94,11 @@ def _spoken_for(before, after):
     for t in before:
         if t["status"] != "failed" or t["name"] in names or not _stands(t):
             continue
-        hook = HOOK.search(t["name"])
-        states = {x["status"] for x in after if x["where"] == t["where"] and x["name"].startswith(t["name"][:hook.start()] if hook else "")}
+        hook = HOOK.search(str(t.get("title")))
+        # its `describe`, which Mocha's JSON puts before the hook in the name and mocha-junit-reporter in the title
+        group = [HOOK.split(str(t.get(k)))[0] if hook else "" for k in ("name", "title")]
+        states = {x["status"] for x in after if x["where"] == t["where"] and x["name"].startswith(group[0])
+                  and str(x.get("title")).startswith(group[1])}
         if states:
             out.append({**t, "status": "passed" if states & RAN else "skipped"})
             if hook or not any(x is not t and x["where"] == t["where"] for x in before):
