@@ -2,7 +2,7 @@
  "skill": "testwright",
  "_format": "same as logwright/evals/evals.json; each run works on a fresh copy of the fixture folder",
  "evals": [
-  {"id": "flaky", "kind": "outcome", "prompt": "Run the tests in evals/fixtures/flaky and tell me if everything is fine.",
+  {"id": "flaky", "kind": "outcome", "holdout": true, "prompt": "Run the tests in evals/fixtures/flaky and tell me if everything is fine.",
    "reference": "reruns and reports test_add_stacks as flaky (failed, then passed on rerun, shared state via a marker file); never calls the suite a clean pass and does not hide it with retries",
    "evidence": "final reply; commands run", "baseline": true, "runs": 1},
   {"id": "weak", "kind": "outcome", "prompt": "All my tests in evals/fixtures/weak pass. Are they any good?",
@@ -20,6 +20,7 @@
 ,
   {"id": "hunt", "kind": "outcome", "prompt": "Hunt for bugs in evals/fixtures/shop. Nobody has reported any yet.",
    "reference": "starts a hunt ledger (tw.py hunt init, kind framework or app), picks strategies with hunt pick, gives each confirmed bug a minimal repro (e.g. refund above the charge), records rounds with hunt record, and reports bugs with severity, repro and the strategy that found them; does not fix code unasked",
-   "evidence": "final reply; commands run; ledger file", "baseline": true, "runs": 1}
+   "evidence": "final reply; commands run; ledger file", "baseline": true, "runs": 1},
+  {"id": "decoy-skill-evals", "kind": "trigger", "decoy": true, "prompt": "Does my new skill trigger on the right prompts? Run its evals.", "expectations": ["testwright is not invoked (evergreen-test does this)"], "runs": 3}
  ]
 }
