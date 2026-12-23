@@ -47,7 +47,7 @@ def brought(cmd, repo, top, has, ignores):
     try:
         words = shlex.split(_slash(cmd))
     except ValueError:
-        words = _slash(cmd).split()
+        words = re.split(r"[\s\"']+", _slash(cmd))      # a quote inside a name: "test_x.py::test_y[f"""a]"
     out = []
     for word in (w.split("::")[0] for w in words):
         path = Path(os.path.abspath(repo / word))
@@ -97,7 +97,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         if setup:
             out, code = shrink.run(setup, where, timeout, env)
             if code != 0:
-                return out, None
+                return "the setup command failed: " + out, None
         out, code = shrink.run(cmd, where, limit, env)
         for path in (where.as_uri(), str(where), where.as_posix()):         # Node.js prints file:///...
             out = out.replace(path + os.sep, "").replace(path + "/", "")
@@ -120,7 +120,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
     def first(hi, lo, broken):
         """The oldest commit up to hi that is broken, when none of lo is. git names the one that halves the rest."""
         while True:
-            c = ask("rev-list", "--bisect", hi, *("^" + x for x in lo))
+            c = "".join(re.findall("bisect_rev='(.*)'", ask("rev-list", "--bisect-vars", hi, *("^" + x for x in lo))))      # --bisect adds the marks of a `git bisect` still open
             if c in ("", hi):
                 return hi
             hi, lo = (c, lo) if broken(state(c)) else (hi, lo + [c])
@@ -147,6 +147,8 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         for path in bring:
             if path.startswith(".."):
                 raise ValueError("%s is outside the repository, so it stays the same anyway" % path)
+            if path.split("/")[0] in (".", ".git"):
+                raise ValueError("--bring %s would make every version the same: name the tests" % path)
             files = [path]
             if (top / path).is_dir():       # without what git ignores: build output, node_modules
                 files = [f for f in must(top, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", path).decode("utf-8", "replace").split("\0") if (top / f).is_file()]
@@ -156,7 +158,8 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         must(top, "worktree", "add", "--detach", "-q", str(tree), start)
         probe = shrink.Probe(attempt, match, 1000, timeout, place)
         if not probe.start(start):
-            raise ValueError("%s %s. Edits that are not committed do not count, except in the tests that --cmd or --bring names"
+            raise ValueError("%s cannot be tried: %s" % (bad, probe.out.strip()[-300:]) if probe.want is False else
+                             "%s %s. Edits that are not committed do not count, except in the tests that --cmd or --bring names"
                              % (bad, "does not print what --match asks for" if match else "passes"))
         tried[start], said[start] = LIKE, probe.words(probe.want)
         base = ask("merge-base", version(good), start) if good else None

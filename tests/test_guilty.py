@@ -272,6 +272,14 @@ class Surroundings(Repo):
         self.history({}, {}, {}, {"sub/app.py": WRONG}, {})
         code, got = self.bisect(cmd="-c \"import app; assert app.f(1) == 2\"")
         self.assertEqual((code, self.named(got), got["before"]["state"], got["before"]["says"]), (1, 4, "cannot be tried", "there is no folder sub"))
+        self.assertIn("HEAD~2 cannot be tried: there is no folder sub", self.bisect("--bad", "HEAD~2", cmd="-c 1/0")[1])
+
+    def test_a_test_in_a_folder_with_a_blank(self):
+        self.life((1, RIGHT), (5, WRONG), last=9)
+        self.file("my tests/test_app.py", "import sys, time\nsys.path.insert(0, '.')\nimport app\nif app.f(1) != 2:\n"
+                  "    sys.exit('my tests/test_app.py:4: AssertionError\\n1 failed in 0.%ds' % (time.time_ns() // 100 % 90000 + 10000))\n")       # as pytest ends
+        code, got = self.bisect(cmd='"my tests/test_app.py"')
+        self.assertEqual((code, self.named(got), got["failure"]), (0, 5, "exit 1, my tests/test_app.py 4"))
 
     def test_a_folder_comes_without_what_git_ignores_and_nothing_from_outside(self):
         self.life((1, RIGHT), (5, WRONG), last=9)
@@ -317,6 +325,15 @@ class Surroundings(Repo):
         code, got = self.bisect("--setup", link)
         self.assertEqual((code, self.named(got), keep.read_text()), (0, 5, "keep"))
 
+    def test_a_bisection_of_yours_that_is_still_open(self):
+        self.life((1, RIGHT), (41, WRONG))
+        self.file("test_app.py", TEST)
+        for name, commit in (("bad", "HEAD~2"), ("good-1", "HEAD~58")):        # git keeps these marks until `git bisect reset`
+            self.git("update-ref", "refs/bisect/" + name, commit)
+        for good in ((), ("--good", "HEAD~30")):
+            code, got = self.bisect(*good)
+            self.assertEqual((code, self.named(got)), (0, 41))
+
     def test_what_comes_along(self):
         self.history({"app.py": RIGHT, "tests/test_a.py": "", "tests/data/x.json": "{}", "run/b.py": "", ".gitignore": ".venv\nbuild\nlocal.py\n"})
         for name in (".venv/tool", "build/x", "new/repro.py", "local.py"):
@@ -326,6 +343,7 @@ class Surroundings(Repo):
         full = self.dir.as_posix()
         for cmd, want in (("pytest tests/test_a.py::test_b[x-y] -k 'a or b'", ["tests/test_a.py"]), ('pytest "tests\\test_a.py" tests/', ["tests/test_a.py", "tests"]),
                           ("python app.py tests/data/x.json", ["tests/data/x.json"]), ("python new/repro.py . run/b.py nowhere.py", ["new/repro.py"]),
+                          ('pytest "tests/test_a.py::test_b[f"""x]"', ["tests/test_a.py"]),
                           ("npm run build && node -e 'it''s", []), (full + "/.venv/tool new", ["new"]), ("cmd /c pytest", [])):
             self.assertEqual(guilty.brought(cmd, self.dir, self.dir, has, ignores), want, cmd)
         self.assertEqual(guilty.brought("pytest test_a.py", self.dir / "tests", self.dir, has, ignores), ["tests/test_a.py"])
@@ -348,7 +366,9 @@ class Surroundings(Repo):
         hook.chmod(0o755)
         self.assertEqual(self.bisect()[0], 0)
         self.assertFalse((self.dir.parent / "hook.txt").exists())
-        for args, why in ((("--timeout", 0), "--timeout"), (("--timeout", "1e300"), "--timeout"), (("--bring", "nosuch.py"), "nosuch.py"), (("--match", "("), "")):
+        for args, why in ((("--timeout", 0), "--timeout"), (("--timeout", "1e300"), "--timeout"), (("--bring", "nosuch.py"), "nosuch.py"), (("--match", "("), ""),
+                          (("--bring", "."), "--bring . would make every version the same"), (("--bring", ".git"), "--bring .git would"),
+                          (("--setup", "echo no net&& exit 3"), "HEAD cannot be tried: the setup command failed: no net")):
             code, err = self.bisect(*args)
             self.assertEqual(code, 2)
             self.assertIn(why, err)

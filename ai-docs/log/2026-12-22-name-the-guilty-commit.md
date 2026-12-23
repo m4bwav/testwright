@@ -75,3 +75,7 @@ After `pip install -e .` the tests of a temporary worktree import the package fr
 - Five had no check yet and have one now.
 
 The same tests on Linux found another fault: a stack trace of Node.js names files as `file:///...`, and there the start of it stayed behind, so a failure on another line of the test counted as the same one.
+
+## The independent check
+
+Another session tried odd inputs first and found five faults: an open `git bisect` of the user, a blank in the name of the test's folder, quotes in the name of a test, a `--setup` that fails at once, `--bring .`. Each has a test now that fails on the code before. Two of them gave a wrong commit or a needless "not sure": in parso the test `test_roundtrip[f"""foo]` was not taken along, and with the repair the guilty commit is named and sure.
