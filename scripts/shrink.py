@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 KIND = re.compile(r'^(?:E )?\s*(?:Unhandled exception\. |Uncaught |Exception in thread "[^"]*" )?'
-                  r"([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)
+                  r"(?!triggerUncaught)([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))\b", re.M)        # Node.js shows a line of its own first
 # Python and pytest name the deepest call last. JavaScript, .NET and Java name it first.
 LAST = [re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<func>\S+))?'),
         re.compile(r"^(?!E )(?P<file>\S.*?\.py):(?P<line>\d+): (?:in )?(?P<func>\w+)", re.M)]

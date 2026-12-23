@@ -117,6 +117,8 @@ class Method(unittest.TestCase):
             self.assertEqual(shrink.signature(1, blank)[:3], (1, "ValueError", path + " 4"))
         node = "/x/a.js:2\n  y.z\n\nTypeError: no z\n    at one (/x/a.js:2:5)\n    at two (/x/b.js:7:1)\n"
         self.assertEqual(shrink.signature(1, node), (1, "TypeError", "/x/a.js 2", "TypeError: no z"))
+        module = "node:internal/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: 1 == 2\n    at file:///x/a.mjs:2:8\n"
+        self.assertEqual(shrink.signature(1, module)[:3], (1, "AssertionError", "file:///x/a.mjs 2"))
         net = "Unhandled exception. System.FormatException: bad\n   at App.Parse(String s) in /x/P.cs:line 12\n   at App.Main()\n"
         self.assertEqual(shrink.signature(-1, net)[:3], (-1, "System.FormatException", "/x/P.cs 12"))
         self.assertEqual(shrink.signature(-1, net.replace(" in /x/P.cs:line 12", ""))[:3], (-1, "System.FormatException", "App.Parse"))
