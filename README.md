@@ -6,9 +6,10 @@ Testing for any code in any language or stack, and any kind of test: unit, integ
 
 The method works anywhere; stack knowledge grows. It already knows C#/.NET, Unity, TypeScript/npm, Python and Roblox Luau. When it meets a stack it has no notes for, it researches the runner and report format and writes a new reference, so the next run starts from there.
 
-- Plans tests by risk: money, saves, deletes, auth, migrations and parsing first, untested files ranked higher, getters skipped.
+- Plans tests by risk: money, saves, deletes, auth, migrations and parsing first, untested files and files with past fixes ranked higher, getters skipped.
 - Runs a suite into one summary: failures, flaky tests (failed, then passed on rerun), slow tests, and coverage of the lines you changed.
 - Judges whether the tests are any good: assertions that can never fail, tests with no assertion, tests that only check mocks, and mutation testing (Stryker.NET, StrykerJS, mutmut, or hand mutants for Unity and Luau).
+- Narrows a failure down: the functions to read first, the smallest input that still fails, the few hunks of a big change that broke the test.
 - Pins legacy code with characterization tests before a refactor.
 - Learns new stacks: `tw.py detect` reports `unknown`, and the skill adds `references/<stack>.md` plus a learning.
 - Game testing: play mode, simulated input, seed replays, save/load round trips with old saves, bot playthroughs. Failing bot logs go to logwright.
@@ -35,6 +36,7 @@ python scripts/tw.py detect path/to/repo
 python scripts/tw.py plan path/to/repo
 python scripts/tw.py run path/to/repo --reruns 2
 python scripts/tw.py parse TestResults/*.trx
+python scripts/tw.py parse after.xml --before before.xml
 python scripts/tw.py slow results.xml --top 10
 python scripts/tw.py changed coverage.xml --base origin/main --dir path/to/repo
 python scripts/tw.py lint tests/
@@ -42,6 +44,10 @@ python scripts/tw.py model flow.json --mermaid flow.mmd
 python scripts/tw.py crap src --coverage coverage.json
 python scripts/tw.py dupes src
 python scripts/tw.py invented src
+python scripts/tw.py bisect --cmd "pytest tests/test_cart.py::test_total"
+python scripts/tw.py suspect --cmd "pytest tests/test_cart.py"
+python scripts/tw.py shrink failing.json --cmd "python app.py {}"
+python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.

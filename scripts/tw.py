@@ -3,16 +3,21 @@
 
 Commands:
   detect [DIR]                  stacks and runners found in DIR
-  parse FILE... [--json]        TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary
+  parse FILE... [--before F... [--roots OLD NEW]] [--json]
+                                TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary; --before compares with
+                                an earlier report: new failures, tests gone, tests no longer run;
+                                --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
-  changed COVERAGE [--base REF] changed lines without coverage (diff-cover if installed)
+  changed COVERAGE [--base REF]
+                                changed lines without coverage (diff-cover if installed)
   lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
-  plan [DIR]                    risk-first list of source files worth testing first
+  plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare a run's metrics JSON to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
                                 prove a test fails on the old code and passes on the fix, no git stash
+  oldfail --restore [--dir D]   put the files back after an oldfail that was killed halfway
   model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
                                 fire, the shortest path to each broken rule, a Mermaid state chart;
@@ -37,6 +42,18 @@ Commands:
                                 run a fast solution against a trusted slow one on generated inputs,
                                 smallest sizes first; checkers tokens, exact, lines, icase, unordered,
                                 real:EPS; exit 1 with the first counterexample, 0 all agree
+  shrink FILE --cmd "python app.py {}" | shrink --diff GOOD [BAD] --cmd CMD [--setup CMD] [--keep PATH...]
+                                the smallest version of a failing input, or the hunks between two versions
+                                that are enough to break GOOD, that still fail the same way ([--match RE]);
+                                runs the command up to 1,000 times, 200 for a change ([--max-runs N])
+  bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD]
+         [--match RE] [--dir D] [--timeout 600] [--json]
+                                the commit that broke a test, without a version known to pass: a temporary worktree
+                                goes back in time, and the tests that --cmd or --bring names come along as they are
+                                now; --setup runs in each checkout (installed packages); exit 1 when it is not sure
+  suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
+                                the functions that failing pytest tests run and passing ones mostly do not;
+                                a test that has not ended after --timeout seconds is ended and has failed
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
@@ -59,6 +76,8 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error.
 # harvestwright: ac-playwright-rules https://github.com/github/awesome-copilot/tree/main/instructions/playwright-typescript.instructions.md tier - 2026-12-04 (Technique adapted from github/awesome-copilot instructions/playwright-typescript.instructions.md (MIT); wait_for_timeout in lint)
 # harvestwright: ac-test-gap-audit https://github.com/github/awesome-copilot/tree/main/skills/test-gap-audit tier - 2026-12-04 (Technique adapted from github/awesome-copilot skills/test-gap-audit (MIT); plan matches tests by import)
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
+# harvestwright: why-programs-fail-a-guide-to Zeller, Why Programs Fail (2nd ed.), chapters 5, 11, 13 and 16 tier - 2026-12-22 (plan reads fixes from git, in history.py; shrink.py; suspect.py)
+# harvestwright: enterprise-agent-harness-template https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template tier A 2026-12-22 (parse --before, in suitediff.py)
 import argparse
 import ast
 import json
@@ -169,6 +188,8 @@ def parse_xml(path):
     kind = _local(root.tag)
     tests = []
     if kind == "TestRun":  # TRX
+        methods = {u.get("id"): m for u in root.iter() if _local(u.tag) == "UnitTest"
+                   for m in u if _local(m.tag) == "TestMethod"}
         for el in root.iter():
             if _local(el.tag) == "UnitTestResult":
                 outcome = el.get("outcome", "")
@@ -178,7 +199,12 @@ def parse_xml(path):
                     if _local(m.tag) == "Message" and m.text:
                         msg = m.text.strip()
                         break
-                tests.append({"name": el.get("testName"), "status": status,
+                m = methods.get(el.get("testId"))
+                cls = (m.get("className") or "").split(",")[0] if m is not None else ""
+                # MSTest names the method alone; two classes may share it
+                own = cls if not (el.get("testName") or "").startswith(cls) else ""
+                tests.append({"name": el.get("testName"), "class": own,
+                              "title": m.get("name") if m is not None else None, "status": status,
                               "time": _dur(el.get("duration")), "message": msg})
         return "trx", tests
     if kind == "test-run":  # NUnit 3 (Unity Test Framework)
@@ -187,12 +213,17 @@ def parse_xml(path):
             status = {"Passed": "passed", "Failed": "failed", "Skipped": "skipped",
                       "Inconclusive": "skipped"}.get(res, res.lower())
             msg_el = el.find("failure/message")
-            tests.append({"name": el.get("fullname") or el.get("name"), "status": status,
+            tests.append({"name": el.get("fullname") or el.get("name"), "title": el.get("name"), "status": status,
                           "time": _f(el.get("duration")),
                           "message": (msg_el.text or "").strip() if msg_el is not None else ""})
         return "nunit", tests
     # JUnit (pytest, jest-junit, many others)
+    above = {child: el for el in root.iter() for child in el}
     for el in root.iter("testcase"):
+        file, up = el.get("file"), el
+        while not file and up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
+            up = above[up]
+            file = up.get("file")
         status, msg = "passed", ""
         for child in el:
             t = _local(child.tag)
@@ -203,7 +234,8 @@ def parse_xml(path):
         name = el.get("name")
         if el.get("classname"):
             name = f"{el.get('classname')}.{name}"
-        tests.append({"name": name, "status": status, "time": _f(el.get("time")), "message": msg})
+        tests.append({"name": name, "title": el.get("name"), "file": file, "status": status,
+                      "time": _f(el.get("time")), "message": msg})
     return "junit", tests
 
 
@@ -214,7 +246,8 @@ def parse_json(path):
         for a in suite.get("assertionResults", []):
             st = a.get("status", "")
             status = {"passed": "passed", "failed": "failed"}.get(st, "skipped")
-            tests.append({"name": a.get("fullName") or a.get("title"), "status": status,
+            tests.append({"name": a.get("fullName") or a.get("title"), "title": a.get("title") or a.get("fullName"),
+                          "file": suite.get("name"), "status": status,
                           "time": _f(a.get("duration")) / 1000.0,
                           "message": "\n".join(a.get("failureMessages") or [])[:2000]})
     return "jest", tests
@@ -486,6 +519,8 @@ def plan(root, top, as_json):
     test_text = " ".join(f.stem.lower() for f in tests)
     # A test that imports a module or names its file covers it even when no test file shares its stem.
     test_body = "\n".join(f.read_text(encoding="utf-8", errors="ignore") for f in tests)
+    import history
+    past = history.read(root, SRC_EXT)
     rows = []
     for f in files:
         if f in tests:
@@ -497,13 +532,15 @@ def plan(root, top, as_json):
             if n:
                 score += w * min(n, 5)
                 why.append(label)
-        if not score:
+        old = past.get(f.relative_to(root).as_posix(), {})
+        if not score and not old.get("fixes"):
             continue
         covered = f.stem.lower() in test_text or referenced(f, test_body)
         if not covered:
             score *= 2
-        rows.append({"file": str(f.relative_to(root)), "score": score, "risks": why,
-                     "has_test": covered, "lines": text.count("\n") + 1})
+        rows.append({"file": str(f.relative_to(root)), "score": round(max(score, 1) * history.weight(old)),
+                     "risks": why, "has_test": covered, "lines": text.count("\n") + 1,
+                     "fixes": old.get("fixes", 0), "changes_year": old.get("changes_year", 0)})
     rows.sort(key=lambda r: -r["score"])
     rows = rows[:top]
     if as_json:
@@ -511,7 +548,10 @@ def plan(root, top, as_json):
     else:
         for r in rows:
             mark = "tested" if r["has_test"] else "NO TEST"
-            print(f"{r['score']:4d}  {mark:7s}  {r['file']}  ({', '.join(r['risks'])})")
+            why = r["risks"] + [f"{r['fixes']} past fixes, {r['changes_year']} changes in a year"] * bool(past)
+            print(f"{r['score']:4d}  {mark:7s}  {r['file']}  ({', '.join(why)})")
+        if not past:
+            print("no git history here: ranked by risk words alone", file=sys.stderr)
     return 0
 
 
@@ -577,6 +617,7 @@ def perf(run_path, golden_path, history, tolerance, bless, as_json):
 # A fix is proven when its test passes on the working files and fails with the same files put back
 # to REF. Files are swapped one by one in place (never git stash: other sessions share the stash)
 # and get an mtime an hour older so mtime-keyed caches rebuild; the working bytes and mtimes are restored and checked afterwards, even when the command crashes.
+# undo.py keeps a copy on disk meanwhile, for a run that is killed.
 
 def _run_cmd(cmd, cwd):
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
@@ -584,12 +625,12 @@ def _run_cmd(cmd, cwd):
     return r.returncode, tail
 
 
-def oldfail(files, cmd, base, cwd, as_json):
+def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
+    import undo
     cwd = Path(cwd).resolve()
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
-    if top.returncode:
-        raise ValueError("not a git repository")
-    root = Path(top.stdout.strip())
+    root = undo.git_path("--show-toplevel", cwd)
+    home = undo.folder(cwd)
+    undo.check_free(cwd)
     saved, old, mtimes = {}, {}, {}
     for f in files:
         fp = (cwd / f).resolve()
@@ -597,11 +638,13 @@ def oldfail(files, cmd, base, cwd, as_json):
             rel = fp.relative_to(root).as_posix()
         except ValueError:
             raise ValueError(f"{f} is outside the repository {root}")
+        undo.same_tree(fp, home)
         saved[fp] = fp.read_bytes() if fp.exists() else None
         mtimes[fp] = fp.stat().st_mtime_ns if fp.exists() else None
         g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
         old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
     new_rc, new_tail = _run_cmd(cmd, cwd)
+    mine = undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
     try:
         for fp, data in old.items():
             if data is None:
@@ -613,12 +656,8 @@ def oldfail(files, cmd, base, cwd, as_json):
                 os.utime(fp, ns=(t, t))
         old_rc, old_tail = _run_cmd(cmd, cwd)
     finally:
-        for fp, data in saved.items():
-            if data is None:
-                fp.unlink(missing_ok=True)
-            else:
-                fp.write_bytes(data)
-                os.utime(fp, ns=(mtimes[fp], mtimes[fp]))
+        for line in undo.put_back(home, mine)[1]:
+            print(line, file=sys.stderr)
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
     if new_rc != 0:
         verdict = "FIX FAILS"
@@ -1044,10 +1083,11 @@ def serve(servers, ports, timeout, command):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="tw.py", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="tw.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("detect"); p.add_argument("dir", nargs="?", default=".")
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
+    p.add_argument("--before", nargs="+"); p.add_argument("--roots", nargs=2, metavar=("OLD", "NEW"))
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--reruns", type=int, default=0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
@@ -1059,9 +1099,9 @@ def main(argv=None):
     p = sub.add_parser("perf"); p.add_argument("run"); p.add_argument("--golden", required=True)
     p.add_argument("--history"); p.add_argument("--tolerance", type=float, default=10.0)
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
-    p = sub.add_parser("oldfail"); p.add_argument("files", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
+    p = sub.add_parser("oldfail"); p.add_argument("files", nargs="*"); p.add_argument("--cmd", dest="test_cmd")
     p.add_argument("--base", default="HEAD"); p.add_argument("--dir", default=".")
-    p.add_argument("--json", action="store_true")
+    p.add_argument("--json", action="store_true"); p.add_argument("--restore", action="store_true")
     p = sub.add_parser("newfail"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("--base", default="HEAD")
     p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
     p.add_argument("--after"); p.add_argument("--json", action="store_true")
@@ -1082,6 +1122,16 @@ def main(argv=None):
     p.add_argument("--seeds", type=int, default=200); p.add_argument("--sizes", default="1:10")
     p.add_argument("--check", default="tokens"); p.add_argument("--timeout", type=float, default=10.0)
     p.add_argument("--save"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("shrink"); p.add_argument("file", nargs="?"); p.add_argument("--cmd", dest="test_cmd", required=True)
+    p.add_argument("--diff", nargs="+", metavar="REF"); p.add_argument("--match"); p.add_argument("--out")
+    p.add_argument("--unit", choices=["auto", "json", "text"], default="auto"); p.add_argument("--setup"); p.add_argument("--keep", nargs="+", default=[])
+    p.add_argument("--max-runs", type=int); p.add_argument("--timeout", type=float); p.add_argument("--dir", default=".")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("bisect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--good"); p.add_argument("--bad", default="HEAD")
+    p.add_argument("--bring", nargs="+", default=[]); p.add_argument("--setup"); p.add_argument("--match"); p.add_argument("--dir", default=".")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
+    p.add_argument("--top", type=int, default=8); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
     p.add_argument("--cap", type=int, default=400); p.add_argument("--share", type=float, default=50.0)
     p.add_argument("--top", type=int, default=5); p.add_argument("--json", action="store_true")
@@ -1104,7 +1154,19 @@ def main(argv=None):
             print(json.dumps(detect(a.dir), indent=2)); return 0
         if a.cmd == "parse":
             fmt, tests = load_tests(a.files)
-            s = summarize(tests, fmt); print_summary(s, a.json); return 1 if s["failed"] else 0
+            s = summarize(tests, fmt)
+            if a.roots and a.before is None:
+                raise ValueError("--roots goes with --before")
+            if a.before is None:
+                print_summary(s, a.json); return 1 if s["failed"] else 0
+            import suitediff
+            if {Path(f).resolve() for f in a.before} & {Path(f).resolve() for f in a.files}:
+                raise ValueError("the same file is given as the earlier and the later report")
+            s["against"] = suitediff.compare(load_tests(a.before)[1], tests, a.roots)
+            print_summary(s, a.json)
+            if not a.json:
+                print("\n".join(suitediff.lines(s["against"])))
+            return 0 if s["against"]["ok"] else 1
         if a.cmd == "run":
             return run_suite(a.dir, a.reruns, a.json)
         if a.cmd == "slow":
@@ -1118,7 +1180,11 @@ def main(argv=None):
         if a.cmd == "perf":
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
-            return oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+            import undo
+            if (a.files or a.test_cmd) if a.restore else not (a.files and a.test_cmd):
+                raise ValueError("oldfail needs FILE... and --cmd, or --restore without them")
+            with undo.lock(a.dir):
+                return undo.restore(a.dir) if a.restore else oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
         if a.cmd == "newfail":
             return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json)
         if a.cmd == "serve":
@@ -1131,6 +1197,15 @@ def main(argv=None):
         if a.cmd == "stress":
             import stress
             return stress.run(a.gen, a.a_cmd, a.b_cmd, a.seeds, a.sizes, a.check, a.timeout, a.save, a.json)
+        if a.cmd == "shrink":
+            import shrink
+            return shrink.main(a)
+        if a.cmd == "bisect":
+            import guilty
+            return guilty.main(a)
+        if a.cmd == "suspect":
+            import suspect
+            return suspect.main(a)
         if a.cmd == "weight":
             import weight
             return weight.run(a.dir, a.base, a.cap, a.share, a.top, a.json)
