@@ -71,7 +71,22 @@ def leash():
     job, limits = ptr(k.CreateJobObjectW(None, None)), (ctypes.c_uint32 * (36 if ctypes.sizeof(ptr) == 8 else 28))()
     limits[4] = 0x2000                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     k.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits))
-    return lambda p: k.AssignProcessToJobObject(job, ptr(int(p._handle))), lambda: k.CloseHandle(job)
+
+    k.OpenProcess.restype = ptr
+
+    def end():
+        """Closing the job ends them too, but returns before they are gone, and until then they hold port and folder"""
+        ids, until = (ctypes.c_size_t * 1025)(), time.monotonic() + 5         # two 32-bit counts, then the process ids
+        k.QueryInformationJobObject(job, 3, ids, ctypes.sizeof(ids), None)
+        head = (ctypes.c_uint32 * 2).from_buffer(ids)
+        first = 8 // ctypes.sizeof(ctypes.c_size_t)
+        alive = [ptr(h) for h in (k.OpenProcess(0x100000, False, int(i)) for i in ids[first:first + head[1]]) if h]      # SYNCHRONIZE
+        k.TerminateJobObject(job, 1)
+        for h in alive:
+            k.WaitForSingleObject(h, max(0, int((until - time.monotonic()) * 1000)))
+            k.CloseHandle(h)
+        k.CloseHandle(job)
+    return lambda p: k.AssignProcessToJobObject(job, ptr(int(p._handle))), end
 
 
 def run(cmd, cwd, timeout, env=None, stays=False):
