@@ -153,7 +153,7 @@ SLEEP = re.compile(
     r"|(?P<promise>\bnew Promise)(?:<\s*\w{1,40}\s*>)?\(\s*(?:async\s+)?(?:\(\s*(?:[\w:<>,][\w\s:<>,]{0,60})?\)|\w+)\s*=>\s*(?:\{\s*)?"
     r"(?:void\s+)?setTimeout\(\s*(?:\(\)\s*=>\s*)?(?!rej)[\w$.]+(?:\(\))?\s*(?:,\s*|(?=\)))")
 DELAY = re.compile(r"(?:TimeSpan\.From(Milliseconds|Seconds)\(\s*)?([\d_.]+(?:[ \t]*\*[ \t]*[\d_.]+)*)(?=\s*[,)])")
-LOOP = re.compile(r"\b(for|foreach|(?<!\})(?<!\} )while)\b\s*(?:await\s*)?\(|\bdo\s*\{")
+LOOP = re.compile(r"\b(for|foreach|(?<!\})(?<!\} )while)\b\s*(?:await\s*)?\(|\bdo\s*\{")  # } while ( ends a do {
 FUNCTION = re.compile(r"=>\s*\{|\bdelegate\s*\{|\bfunction\b[\s*]*(?:[\w$]{1,80}\s*)?\(|(?<![\w$.])(?<!new )"
                       r"(?!(?:if|for|foreach|while|switch|catch|when|using|lock|fixed|with|function)\b)[\w$]+\s*\(")
 BODY = re.compile(r"\s*(?::\s*[\w$][\w$<>\[\]|&., ]{0,80})?\{")

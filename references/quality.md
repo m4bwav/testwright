@@ -1,6 +1,6 @@
 # Suite quality
 
-1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, waits that give up after a counted number of tries, vague test names. Fix each or say why it stays.
+1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, waits that give up after a counted number of tries, vague test names. Fix each or say why it stays. It does not see a wait behind a helper or another name: `await delay(100)`, `asyncio.sleep(1)`, `cy.wait(500)`.
 2. Mutation testing on changed code only (full runs take hours):
    - .NET: `dotnet stryker --since:main --reporter json --reporter html` (Stryker.NET; version 5 needs the .NET 10 runtime).
    - JS/TS: `npx stryker run --incremental` (StrykerJS).
