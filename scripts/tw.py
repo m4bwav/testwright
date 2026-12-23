@@ -60,6 +60,8 @@ Commands:
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not;
                                 a test that has not ended after --timeout seconds is ended and has failed
+  idle --cmd "pytest tests" [--dir D] [--timeout 600] [--json]
+                                assertions that never ran in pytest tests that pass, and why; exit 1 when there are any
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
@@ -1142,6 +1144,8 @@ def main(argv=None):
     p = sub.add_parser("bisect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--good"); p.add_argument("--bad", default="HEAD")
     p.add_argument("--bring", nargs="+", default=[]); p.add_argument("--setup"); p.add_argument("--match"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("idle"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=8); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
@@ -1226,6 +1230,9 @@ def main(argv=None):
         if a.cmd == "bisect":
             import guilty
             return guilty.main(a)
+        if a.cmd == "idle":
+            import idle
+            return idle.main(a)
         if a.cmd == "suspect":
             import suspect
             return suspect.main(a)

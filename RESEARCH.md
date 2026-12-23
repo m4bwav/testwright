@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-11 · 2026-12-23 · Did the assertion run at all?
+- Summary: Hardware verification has a name for a check that passes because its case never came up: vacuous. For `a implies b` the prover also has to show that `a` happens (YosysHQ application note 120, found through a list of chip design tools). Software tests have the same hole, known as rotten green tests: 294 of 19,905 tests in Pharo, 418 in 26 Java projects, 183 assertions in LLVM's Google Test suites. A 2021 study found them in Python projects as well (only its summary was read). Two Python tools look for them by reading the tests: falsegreen (MIT) and vacuous (MIT or Apache-2.0). By their own descriptions both report an assertion after a `return`, and falsegreen warns of any assertion inside an `if` or `for`. Neither runs the tests, so neither can say whether the loop was empty. They were not run here, so there is no comparison in numbers. Built new on the line recorder of `tw.py suspect`; the measurement is in quality.md.
+- Track: practice
+- Sources: https://yosyshq.readthedocs.io/projects/ap120/en/latest/, https://doi.org/10.1109/icse.2019.00062, https://arxiv.org/abs/1912.07322, https://doi.org/10.1145/3611643.3613865, https://doi.org/10.1007/s10664-021-10016-2, https://github.com/vinicq/falsegreen, https://github.com/MahdiAlani/vacuous, https://github.com/ishandutta2007/Awesome-EDA
+- Magnitude: minor
+- Applied: `tw.py idle`, SKILL.md section 4, quality.md, js.md
+
 ### R-20261222-10 · 2026-12-22 · Stop When It Matters: benchmarks that run until the noise allows an answer
 - Summary: ASE 2026, on 1,702 Java microbenchmarks. A benchmark stops as soon as the smallest slowdown that its spread can show is smaller than the one that matters, and gives up when that would take more runs than allowed. That took 86 to 93% less time than fixed run counts with as many slowdowns found (98 against 99%) and fewer false alarms (12 against 32%). Here the unit is a whole program instead of a loop inside the JVM, and the enemy is other work on the computer: old and new run in pairs, the extremes are cut, and a run also stops when the change is clearly on one side. The paper is CC BY-NC-ND, so only the idea was used. Not built: its test for warm-up inside one process.
 - Track: practice
