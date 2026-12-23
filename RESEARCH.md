@@ -2,13 +2,15 @@
 
 Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-21-research-pass.md](ai-docs/research/2026-11-21-research-pass.md). Related: [CHANGELOG.md](CHANGELOG.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
-## Current understanding (2026-12-21)
+## Current understanding (2026-12-22)
 
 - .NET has two test platforms with different report flags. Which one runs is set by global.json, and a wrong flag means no tests run, not a missing report.
 - Vitest 5 writes its json and junit reports to `.vitest/` unless told otherwise.
 - Jest Roblox is public and runs through Open Cloud; TestEZ is archived.
 - Files that needed fixes before need them again, and a failing test is best compared with the passing ones around it. Both hold on real repositories, with numbers.
 - Coverage shows that lines ran. Mutation testing and assertion checks show whether a test can fail.
+- A test written from code with a bug asserts the bug. The code has to be out of sight until the expected values are written; a description next to it does not help.
+- A slowdown shows only when old and new run in turn, often enough for the noise. A time from another hour is no baseline.
 
 ## Open questions
 
@@ -35,6 +37,27 @@ Practice:
 Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
+
+### R-20261222-10 · 2026-12-22 · Stop When It Matters: benchmarks that run until the noise allows an answer
+- Summary: ASE 2026, on 1,702 Java microbenchmarks. A benchmark stops as soon as the smallest slowdown that its spread can show is smaller than the one that matters, and gives up when that would take more runs than allowed. That took 86 to 93% less time than fixed run counts with as many slowdowns found (98 against 99%) and fewer false alarms (12 against 32%). Here the unit is a whole program instead of a loop inside the JVM, and the enemy is other work on the computer: old and new run in pairs, the extremes are cut, and a run also stops when the change is clearly on one side. The paper is CC BY-NC-ND, so only the idea was used. Not built: its test for warm-up inside one process.
+- Track: practice
+- Sources: https://doi.org/10.1145/3832783.3834367; measurements in [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md)
+- Magnitude: major
+- Applied: `tw.py perf --cmd`, `scripts/runs.py`, SKILL.md section 2, references/games.md
+
+### R-20261222-11 · 2026-12-22 · When code becomes a model call: what the call site forgets
+- Summary: 496 places in 40 open agent systems that ask a language model, each compared with what the code around it relies on (written down by an agent that had not seen the checks). 82% check something before and after, 5% check all of it, 63% of the expected checks are missing, and ten kinds of gap cover 99% of them. 38 of 60 tried gaps could be set off for real; a small change in code stopped all 38, a rule in the prompt only some. Used here: the ten gaps in our words with a test for each, and a stand-in model for the most dangerous one, a broken reply that counts as a yes. Not built: a scan that finds such places in the source, because what the code relies on takes reading.
+- Track: practice
+- Sources: https://arxiv.org/abs/2610.24545; measurements in [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md)
+- Magnitude: major
+- Applied: `tw.py badmodel`, references/model-calls.md, SKILL.md section 4
+
+### R-20261222-12 · 2026-12-22 · Buggy code misleads the model that writes its tests
+- Summary: 233 Java bugs (Defects4J), 11 models. From code with a bug 3.8% of the tests assert it and 3.0% catch it; from the repaired code 0.5% and 8.5%. A description next to the code changes little. A description instead of the code, written after two questions (what is wrong here, what is missing), brings 32 fewer asserting tests and 56 more catching ones per model than a plain one. Stronger models are misled more. Held up here on 104 Python bugs with two small models: 19 of 208 asserted with the code in view, 4 without it. But no more bugs were caught (15 and 17), and more tests are simply wrong (67 instead of 52%). What people had already written (names, types, documentation, callers) did as well as a description by a model.
+- Track: practice
+- Sources: https://arxiv.org/abs/2607.22883; measurements in [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md)
+- Magnitude: major
+- Applied: `tw.py spec`, SKILL.md section 1
 
 ### R-20261222-5 · 2026-12-22 · A test server left over from an earlier build
 - Summary: The write-up of a browser DJ trainer lists what broke while an agent built it; one row is that the tests ran against code already changed, because the runner had reused an old preview server. `tw.py serve` did the same: it took any listener on the port as its own server, printed "up", ran the tests against the old build and exited 0, even when the new server had died because the port was taken. It now refuses a port that is in use. The same probe only knew 127.0.0.1, so a Node server told to listen on `localhost` (`::1` on some machines) timed out although it was up; it now tries both. Playwright's `reuseExistingServer: !process.env.CI`, the value its docs suggest, keeps the trap open on a developer machine.
@@ -99,7 +122,7 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
 
-### R-20261222-10 · 2026-12-22 · Tests that skip the constructor
+### R-20261222-14 · 2026-12-22 · Tests that skip the constructor
 - Summary: Read, not run. nanolize (NVIDIA, Apache-2.0) rewrites a repository and keeps only the behaviour its tests pin, so its test designer and reviewer prompts refuse a test whose object was made with the constructor skipped: it pins the implementation. The pattern is common in public Python suites, nanolize's own included. Only the rule was taken; the code is new.
 - Track: practice
 - Sources: https://github.com/NVlabs/nanolize (docs/prompts.md: Test designer, Test reviewer)

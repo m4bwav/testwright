@@ -560,6 +560,14 @@ class NewFail(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("every failure was there before the edit", out)
 
+    def test_a_folder_outside_the_code_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d, "Jörg Ünit")
+            d.mkdir()
+            self._repo(d)
+            r = subprocess.run([sys.executable, "-X", "utf8=0", tw.__file__, "newfail", "--cmd", f'"{sys.executable}" check.py', "--dir", str(d)], capture_output=True)
+            self.assertEqual((r.returncode, r.stderr), (0, b""))
+
     def test_saved_outputs(self):
         with tempfile.TemporaryDirectory() as d:
             b, a = Path(d, "b.txt"), Path(d, "a.txt")
