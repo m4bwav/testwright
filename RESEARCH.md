@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-15 · 2026-12-23 · A silenced check looks like a repaired one
+- Summary: n8n lets old findings pass by baselines and allowlists, and has a review rule beside them: a shorter baseline can mean a repair or a check that was told to look away, and only the diff shows which. No command here looked for that. `quieted` reads the diff for directives, skipped tests, swallowed exit codes and steps commented out. A line that only moved, or had its directive before, does not count, nor does a conditional skip on a new test. Read by hand, one line per commit and kind: three sets of eight public repositories each, looked at once with the version of the moment, had 126 of 128, 94 of 103 and 76 of 83 right. After the faults found there were repaired, a fourth set of six had 82 of 87. Of 64 commits in the first three sets whose title says that they silence something in the code, the tests or the CI it found 33 at first and 52 after the repairs. The missed ones put the condition into a helper of their own, or left something out of a command.
+- Track: practice
+- Sources: https://github.com/n8n-io/n8n (its review rules on ratchets and allowlists; Sustainable Use License, so only the idea was used)
+- Magnitude: major
+- Applied: `tw.py quieted`, `scripts/quieted.py`, SKILL.md section 2
+
 ### R-20261222-10 · 2026-12-22 · Stop When It Matters: benchmarks that run until the noise allows an answer
 - Summary: ASE 2026, on 1,702 Java microbenchmarks. A benchmark stops as soon as the smallest slowdown that its spread can show is smaller than the one that matters, and gives up when that would take more runs than allowed. That took 86 to 93% less time than fixed run counts with as many slowdowns found (98 against 99%) and fewer false alarms (12 against 32%). Here the unit is a whole program instead of a loop inside the JVM, and the enemy is other work on the computer: old and new run in pairs, the extremes are cut, and a run also stops when the change is clearly on one side. The paper is CC BY-NC-ND, so only the idea was used. Not built: its test for warm-up inside one process.
 - Track: practice
