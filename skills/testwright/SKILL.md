@@ -72,7 +72,7 @@ When asked to find unknown bugs in a product rather than test a change: `TW hunt
 ## Rules
 
 - Test edits happen in a worktree and a PR, like any code change.
-- Never weaken or delete a failing assertion to get green; fix the code or report it.
+- Never weaken or delete an assertion only to get green. A red test: the test may be wrong or the code may be wrong. Find out which (documentation, callers, the commits behind each), fix that one, and say how you know.
 - Never skip or quarantine a test without saying so in the report.
 - Eval suites (scored model or prompt outputs): save the labels or expected outputs before the first scored run and record their sha256 in the notes. Count every label changed after a score was seen, and call scores on those inputs optimistic.
 - Browser end-to-end: drive Playwright (or the webapp-testing skill) under the same rules. Skill evals: evergreen-test.

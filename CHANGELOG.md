@@ -2,6 +2,10 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## Unreleased
+
+- SKILL.md, Rules: a red test can also be a wrong test. The rule was "fix the code or report it". Now it is: find out which of the two is wrong, fix that one, and say how you know. Reason: in 229 runs of a coding agent, "do not change the tests" made it bend right code to fit a wrong test, while the balanced wording repaired ten wrong tests of ten and weakened none of 40 right ones (doi 10.5281/zenodo.23721575). Tried on 42 real cases with two local models and one prompt: 48 of 84 answers ended in the right behaviour instead of 38, and right code was bent to fit a wrong test 23 instead of 32 times of 44. A right test was changed 7 instead of 4 times of 40, which may be chance. New eval case `wrongtest`. Numbers and limits: [ai-docs/log/2026-12-22-the-rule-for-a-red-test.md](ai-docs/log/2026-12-22-the-rule-for-a-red-test.md).
+
 ## 0.5.0 (2026-12-22)
 
 - New `tw.py bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD] [--match RE] [--dir D] [--timeout 600] [--json]` (code in `scripts/guilty.py`): the commit that broke a test. It goes back in time in a temporary worktree, takes the tests along as they are now, and needs no version known to pass. A commit counts only when it fails the way the test fails today. Reason: SKILL.md said `git bisect run <test command>`, but a test is mostly written after its bug. Older commits do not have it, "not found" counts as failing, and git blames the first commit after the good version. On 36 real regressions of ten Python packages that was right 3 times and `bisect` 33 times. Twice it said that it is not sure, and once it named an earlier break that had been repaired in between. On 11 regressions of four packages taken afterwards the old line was right 3 times and `bisect` 8 times, with two not sure and one earlier break.

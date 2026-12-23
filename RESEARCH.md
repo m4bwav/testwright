@@ -43,6 +43,13 @@ Testing:
 - Magnitude: major
 - Applied: `tw.py bisect`, SKILL.md section 2, references/bughunt.md step 7
 
+### R-20261222-13 · 2026-12-22 · Flake Laundering: when "do not touch the tests" does harm
+- Summary: 229 scored runs of a coding agent with one model, planned and registered beforehand. Asked only for a green CI it weakened no right test in 60 runs, so the fear behind most test rules did not show. Told not to change tests it repaired wrong ones in 0 of 10 runs instead of 9, and bent right code to fit them. Told that either side may be wrong, to find out which and to say how it knows, it repaired 10 of 10 and weakened none of 40 right ones, for half as much time again (94 against 57 s in the middle). Small: one model, small apps, two tasks with a wrong test. Tried here on 42 cases from real fixes with two local models, one prompt, no tools: 48 of 84 ended right with the balanced wording, 38 with the rule we had, 44 without a rule.
+- Track: practice
+- Sources: https://doi.org/10.5281/zenodo.23721575, https://github.com/zaidwhy/flake-laundering (code MIT, text CC BY); measurements in [ai-docs/log/2026-12-22-the-rule-for-a-red-test.md](ai-docs/log/2026-12-22-the-rule-for-a-red-test.md)
+- Magnitude: minor
+- Applied: SKILL.md (Rules), eval case `wrongtest`
+
 ### R-20261222-7 · 2026-12-22 · Narrowing a failure down: Zeller, Why Programs Fail
 - Summary: The book's methods for the time after a test has failed, each measured here on real bugs before it was built. (1) Cutting a failing input by halves, quarters and so on until no single piece can go (chapter 5). It works well once "the same failure" is compared by kind and place, which the book asks for in one page of chapter 13. (2) The same search over the hunks of a change (chapter 13). It finds one to five hunks in most cases, though `git bisect` beats it when there are commits to walk through. (3) Comparing which code failing and passing runs execute (chapter 11). The study it cites had 18 of 20 defects in the most suspect fifth of the code, on small programs; on 252 real bugs of nine Python packages the changed function was among the first three in 52%. (4) Files with past fixes and many changes have more later fixes (chapter 16). Held up in 11 of 12 repositories. Not built: the debugging logbook and the rules for fixing (one fix at a time, take back a fix that did not help, look for the same mistake elsewhere), because only runs with agents that debug could show a gain.
 - Track: subject
