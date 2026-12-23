@@ -1,6 +1,6 @@
 # Suite quality
 
-1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, vague test names. Fix each or say why it stays.
+1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, waits that give up after a counted number of tries, vague test names. Fix each or say why it stays.
 2. Mutation testing on changed code only (full runs take hours):
    - .NET: `dotnet stryker --since:main --reporter json --reporter html` (Stryker.NET; version 5 needs the .NET 10 runtime).
    - JS/TS: `npx stryker run --incremental` (StrykerJS).
@@ -8,7 +8,11 @@
    Check flags with each tool's `--help` first. Report the mutation score and every surviving mutant in risky code, then write the test that kills it. Line coverage cannot stand in for this: in eight industrial repositories with agent-written tests, some files with full line coverage killed no mutant, and up to 30% of assertions only checked that a value was there (https://arxiv.org/abs/2612.22284).
 3. Unity and Luau: three to five hand mutants in a worktree; each must turn a test red.
 4. Flaky tests fail then pass on rerun. Report each with its rerun count, find the cause (time, order, shared state, network, unseeded random, async wait), and quarantine only with a tag the owner can see.
-5. Slow tests: `TW slow`. Over a second in a unit suite usually means real I/O or sleeps.
+   - Red on one branch only, or on every rerun: that is a regression, not a flake.
+   - A real wait ends when the state is there and gives up at a deadline in time, 10 s or more. 100 tries of 10 ms are a budget of one second that nobody wrote down, and a busy runner uses it up. Wait for every state the test asserts afterwards.
+   - A larger timeout, a retry or a skip on one system hides the wait. Take the wait out: a fake clock, an event, or a file the test writes when the helper may go on.
+   - Prove the repair both ways. Make the suspected timer or helper much slower: the test must still pass. Make the state impossible: the test must fail with a message that names what it waited for.
+5. Slow tests: `TW slow`. Over a second in a unit suite usually means real I/O or sleeps. "Took less than 500 ms" fails on a busy runner; count the calls or the steps instead.
 
 ## Pruning
 

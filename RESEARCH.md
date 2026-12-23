@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-12 · 2026-12-23 · Waits in tests: a deadline, not a number of tries
+- Summary: opencode, a large coding agent in TypeScript, writes down for its agents which tests failed on its own CI and why. A helper with 100 tries of 10 ms gave up on a slow Linux push, and a helper process with a fixed 50 ms pause raced its test. Their rules: a poll ends at a generous deadline in time and returns as soon as the state is there; the test, not a timer, lets the helper go on; no larger timeout, retry or skip to cover a sleep. `tw.py lint` told a poll with a deadline to "wait on a condition instead", which it already did, and saw neither `Bun.sleep` nor the counted tries. Not used: their list of Windows facts, and a rule for "took less than 500 ms", which is only a sentence in quality.md.
+- Track: practice
+- Sources: https://github.com/anomalyco/opencode at 0ba8cb0 (MIT), `.opencode/skills/unit-tests/SKILL.md`, `.opencode/skills/tui-tests/SKILL.md`
+- Magnitude: minor
+- Applied: `tw.py lint`, `scripts/waits.py`, references/quality.md, SKILL.md section 4
+
 ### R-20261222-10 · 2026-12-22 · Stop When It Matters: benchmarks that run until the noise allows an answer
 - Summary: ASE 2026, on 1,702 Java microbenchmarks. A benchmark stops as soon as the smallest slowdown that its spread can show is smaller than the one that matters, and gives up when that would take more runs than allowed. That took 86 to 93% less time than fixed run counts with as many slowdowns found (98 against 99%) and fewer false alarms (12 against 32%). Here the unit is a whole program instead of a loop inside the JVM, and the enemy is other work on the computer: old and new run in pairs, the extremes are cut, and a run also stops when the change is clearly on one side. The paper is CC BY-NC-ND, so only the idea was used. Not built: its test for warm-up inside one process.
 - Track: practice

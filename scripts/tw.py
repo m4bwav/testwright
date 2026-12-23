@@ -11,8 +11,8 @@ Commands:
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
-  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names,
-                                Python objects built with the constructor skipped
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, short waits,
+                                vague names, Python objects built with the constructor skipped
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600]
                                 is it slower? runs CMD in turn in the old version (a worktree at REF) and here, until
@@ -436,10 +436,8 @@ NEVER_FAIL = [
     (re.compile(r"^\s*assert\s+[^,]+\bis\s+not\s+None\s*(?:#.*)?$"), "only checks the value exists (weak alone)"),
     (re.compile(r"\.(?:toBeTruthy|toBeFalsy)\(\)"), "only checks truthiness; assert the exact value"),
 ]
-# Fixed waits and vague test names. Technique adapted from github/awesome-copilot
+# Vague test names. Technique adapted from github/awesome-copilot
 # instructions/qa-engineering-best-practices.instructions.md (MIT), written fresh.
-FIXED_WAIT = re.compile(r"(\btime\.sleep\(|Thread\.Sleep\(|await\s+Task\.Delay\(|\.waitForTimeout\(|\.wait_for_timeout\(|"
-                        r"new Promise\(\s*\(?\w*\)?\s*=>\s*setTimeout\()")
 VAGUE_WORDS = {"", "it", "works", "basic", "simple", "stuff", "thing", "things", "check", "run", "foo", "bar",
                "tmp", "temp", "example", "sample", "case", "all", "something", "misc", "new", "one"}
 TEST_NAME = re.compile(r"^\s*(?:def (test\w*)|(?:it|test)\s*\(\s*['\"`]([^'\"`]*)['\"`])")
@@ -462,17 +460,16 @@ def lint_file(path):
     text = Path(path).read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines()
     import noinit
+    import waits
     findings = noinit.find(text) if Path(path).suffix == ".py" else []
     for i, line in enumerate(lines, 1):
         for rx, why in NEVER_FAIL:
             if rx.search(line):
                 findings.append((i, why))
                 break
-        w = FIXED_WAIT.search(line)
-        if w and not re.search(r"['\"]", line[:w.start()]):  # not code inside a string
-            findings.append((i, "fixed sleep in a test; wait on a condition instead"))
         if vague_name(line):
             findings.append((i, "vague test name; say the scenario and the expected result"))
+    findings += waits.find(text, Path(path).suffix)
     # per-test blocks: no assertion at all, or only mock-call assertions with no real object
     starts = [i for i, l in enumerate(lines) if TEST_START.search(l)]
     starts.append(len(lines))
