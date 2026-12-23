@@ -19,6 +19,8 @@ Commands:
                                 the noise allows an answer; times CMD, or reads the metrics JSON it writes to {};
                                 exit 1 slower, 0 not, 2 unsure, with the number of runs that would settle it;
                                 --setup fetches what git ignores into the worktree, such as installed packages
+                                or links to them: here and in newfail, shrink and bisect the links are taken out
+                                before the worktree is deleted, and the real folders stay
   perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare the metrics JSON of one or more runs to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]

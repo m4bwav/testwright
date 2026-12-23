@@ -53,13 +53,17 @@ class Linked(unittest.TestCase):
         self.git("config", "core.autocrlf", "false")
         for x in (1, 2):
             for name, text in (("app.py", "x = %d\n" % x), ("check.py", "import app\nassert app.x == 1\n"), (".gitignore", "ignored\n__pycache__\n")):
-                (self.repo / name).write_bytes(text.encode())
+                self.write(name, text)
             self.git("add", ".")
             self.git("commit", "-q", "-m", "c%d" % x)
 
     def git(self, *args):
         return subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                               check=True, capture_output=True).stdout.decode("utf-8")
+
+    def write(self, name, text):
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / name).write_bytes(text.encode())
 
     def folder(self, name):
         """A real folder with files in it"""
@@ -91,7 +95,7 @@ class Linked(unittest.TestCase):
         """Every real folder still holds its files, and nothing of ours is left behind"""
         for name, folder in self.real.items():
             with self.subTest(link=name):
-                self.assertEqual([f for f in FILES if (folder / f).is_file()], FILES)
+                self.assertEqual([(folder / f).read_text() if (folder / f).is_file() else None for f in FILES], FILES)      # each holds its name
         if gone:
             self.assertEqual(list(self.tmp.iterdir()), [])
             self.assertEqual(self.git("worktree", "list").count("\n"), 1)
@@ -153,6 +157,36 @@ class Commands:
 class Junctions(Commands, Linked):
     kind = "junction"
 
+    def test_a_folder_that_git_once_tracked(self):
+        """bisect goes back to versions that have the folder themselves. Its setup links the real one where it is missing, or always."""
+        for i, x in enumerate((1, 1, 1, 2, 2, 2, 2)):
+            for f in ("a.txt", "sub/c.txt"):
+                self.write("vendor/" + f, "old %d" % i)
+            if i > 4:
+                shutil.rmtree(self.repo / "vendor")
+            self.write("app.py", "x = %d\n" % x)
+            self.write("n.txt", str(i))
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "v%d" % i)
+        for name, line in (("missing", 'if not exist vendor mklink /J vendor "%s"'), ("always", '(if exist vendor rmdir /s /q vendor) & mklink /J vendor "%s"')):
+            code, out, err = self.call("bisect", "--cmd", self.CHECK, "--setup", line % self.folder(name))
+            self.whole()
+            self.assertEqual((code, "  v3\n" in out), (0, True), out + err)
+
+    def test_a_change_that_adds_to_the_linked_folder(self):
+        """shrink: git ignored vendor before the change, so its status does not tell that the setup made it"""
+        for name, text in ((".gitignore", "vendor\n"), ("app.py", "x = 1\n")):
+            self.write(name, text)
+        self.git("commit", "-q", "-a", "-m", "good")
+        for name, text in ((".gitignore", ""), ("app.py", "x = 2\n"), ("vendor/a.txt", "theirs"), ("vendor/sub/new.txt", "theirs")):
+            self.write(name, text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "bad")
+        code, out, err = self.call("shrink", "--diff", "HEAD~1", "--cmd", self.CHECK, "--setup", 'mklink /J vendor "%s"' % self.folder("real"))
+        self.whole()
+        self.assertFalse((self.real["real"] / "sub/new.txt").exists())
+        self.assertEqual((code, "1 of 2 hunks" in out), (0, True), out + err)
+
     def left(self, name, instead):
         """The folder that the clean-up leaves behind when os.`name` refuses, and what it says"""
         args = ["shrink", "--diff", "HEAD~1", "--cmd", self.CHECK, "--setup", self.setup()]
@@ -163,7 +197,7 @@ class Junctions(Commands, Linked):
         folder, = self.tmp.iterdir()
         self.assertIn("NOT DELETED: the temporary folder %s," % folder, err)
         self.assertTrue((folder / "tree/app.py").is_file())
-        self.assertEqual(shrink.links_left(folder), [])
+        self.assertEqual(shrink.take_links_out(folder), [])
         return folder, err
 
     def test_a_link_that_cannot_be_taken_out(self):
@@ -189,7 +223,7 @@ class Junctions(Commands, Linked):
         self.addCleanup(shutil.rmtree, "\\\\?\\" + str(plain))
         link("junction", plain / "gone", self.dir / "nowhere")
         _winapi.CreateJunction(str(far), deep + "\\far")                 # mklink cannot make one there
-        self.assertEqual(shrink.links_left(plain), [])
+        self.assertEqual(shrink.take_links_out(plain), [])
         self.assertEqual((os.listdir(deep), sorted(os.listdir(plain))), ([], ["a.txt", "b.txt", "d" * 100, "sub"]))
         self.whole(gone=False)
 

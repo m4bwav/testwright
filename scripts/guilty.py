@@ -84,8 +84,22 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
             raise ValueError("git knows no version %s" % ref)
         return out.decode().strip()
 
+    def no_links(commit):
+        """On Windows git goes through a junction. Where it tracks a folder, now or in `commit`, it would write and delete in the real one."""
+        for line in must(tree, "ls-tree", "-r", "-d", "-z", "HEAD").split(b"\0") + must(tree, "ls-tree", "-r", "-d", "-z", commit).split(b"\0"):
+            if line.startswith(b"040000"):      # a folder and no submodule; parents come first
+                path = tree / line.split(b"\t", 1)[1].decode("utf-8", "replace")
+                try:
+                    shrink.unlinked(path, os.lstat(path))
+                except (FileNotFoundError, NotADirectoryError):
+                    pass
+                except OSError as e:
+                    raise ValueError("cannot take out the link %s, and git would write through it: %s" % (path, e.strerror))
+
     def attempt(commit, limit):
         nonlocal code
+        if os.name == "nt":
+            no_links(commit)
         must(tree, "checkout", "-q", "-f", "--detach", commit)
         git(tree, "clean", "-f", "-f", "-d", "-q")
         if not where.is_dir():
