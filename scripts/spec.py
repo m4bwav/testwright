@@ -197,22 +197,35 @@ def braces(name, src, suffix=""):
             "others": [src.count("\n", 0, f[1]) + 1 for f in found if f is not first], "span": (src.count("\n", 0, start) + 1, src.count("\n", 0, end) + 1)}
 
 
+def git(folder, *args):
+    """(exit code, output). A computer without git counts as a failure"""
+    try:
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(folder), *args], capture_output=True)
+    except OSError:
+        return 128, ""
+    return r.returncode, r.stdout.decode("utf-8", "replace")
+
+
 def callers(path, name, span, limit):
-    """Lines elsewhere that call it. They say what it is for. Of the tests only the names: their values may copy the bug"""
-    top = subprocess.run(["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
-    if not top:
-        return [], []
-    parts = name.split(".")
+    """Lines elsewhere that call it, None when there was no repository to look in. They say what it is for. Of the tests
+    only the names: their values may copy the bug"""
+    path, parts = path.resolve(), name.split(".")
     short = parts[-2] if parts[-1] in ("__init__", "constructor", "init") and len(parts) > 1 else parts[-1]
-    r = subprocess.run(["git", "-C", top, "grep", "--untracked", "-n", "-I", "-w", "-F", "-e", short], capture_output=True)
-    own, use, tests = path.resolve().relative_to(Path(top).resolve()).as_posix(), [], set()
+    code, top = git(path.parent, "rev-parse", "--show-toplevel")
+    if code:
+        return None, []
+    top = top.rstrip("\n")
+    code, hits = git(top, "grep", "--untracked", "--no-color", "-n", "-I", "-w", "-F", "-e", short)
+    if code > 1:                                                      # 1: nothing found
+        return None, []
+    own, use, tests = path.relative_to(Path(top).resolve()).as_posix(), [], set()
     method = len(parts) > 1 and parts[-1] != "__init__" and path.suffix.startswith(".py")
     word, define = re.escape(short), r"\b(def|function|func|fn|fun)\s+%s\b"
     braced = re.compile((define                                           # `int f(…) {`, `int f(…) => x;`, `f(…) {`
                          + r"|(?<!return)(?<!await)(?<!new)(?<!throw)(?<!else)(?<=[\w>\]?])\s+%s\s*(<[^<>]*>)?\([^()]*\)\s*(\{|=>|$)|^\s*%s\([^()]*\)\s*\{").replace("%s", word))
     define = re.compile(define.replace("%s", word))
     call = re.compile((r"\." if method else r"(?<![\w$])") + word + r"\s*(<[^<>]*>)?\(")
-    for line in r.stdout.decode("utf-8", "replace").splitlines():
+    for line in hits.splitlines():
         m = re.match(r"(.+?):(\d+):(.*)", line)
         if not m or m[1] == own and span[0] <= int(m[2]) <= span[1]:
             continue
@@ -264,9 +277,14 @@ def text(o):
         lines += block("\n".join(o["above"] + [o["signature"]]), pad) + (block(QUOTES + o["doc"] + QUOTES, pad + "    ") if o["doc"] else []) + [""]
     if not o["doc"] and not any(re.match(r"\s*(#|//|/?\*)", x) for x in o["above"]):
         lines += ["No documentation here: take the expected values from the callers, the commit that added it or whoever asked for it, and say which.", ""]
-    lines += ["Called in:"] + ["  " + x for x in o["callers"]] if o["callers"] else ["Nothing else in the repository calls it."]
+    if o["callers"]:
+        lines += ["Called in:"] + ["  " + x for x in o["callers"]]
+    elif o["callers"] is None:
+        lines.append("Its callers are unknown: the file is in no git repository, or git is missing.")
+    elif not o["tests"]:
+        lines.append("Nothing else in the repository calls it.")
     if o["tests"]:
-        lines.append("Tests that call it: " + ", ".join(o["tests"]))
+        lines.append(("Tests that call it: " if o["callers"] else "Only tests call it: ") + ", ".join(o["tests"]))
     return "\n".join(lines)
 
 

@@ -2,11 +2,13 @@
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import tw  # noqa: E402
@@ -101,7 +103,7 @@ class Spec(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("secret", out)
         for want in ("Module: Prices and baskets.", "class Basket(Base):", '"""What a customer wants to buy."""', "limit: int = 20", "def add(self, item, count=1)    # Put `count` of an item in.",
-                     "# The sum before tax.", "# Free items count as 0.", "@cached", "tax=RATE,", ") -> float", '>>> Basket("a").total()', "Nothing else in the repository calls it."):
+                     "# The sum before tax.", "# Free items count as 0.", "@cached", "tax=RATE,", ") -> float", '>>> Basket("a").total()'):
             self.assertIn(want, out)
 
     def test_python_functions_and_a_whole_class(self):
@@ -271,6 +273,37 @@ class Box:
         self.assertNotIn("42", out)
         self.assertNotIn("subtotal", out)
         self.assertNotIn("README", self.tool((self.d / "shop.py").as_posix() + "::Basket.total", "--callers", "1")[1])
+
+    def test_no_callers_is_not_the_same_as_not_looked(self):
+        f, none = self.write("shop.py", SHOP) + "::Basket.total", "Nothing else in the repository calls it."
+        for why, there in (("no repository", contextlib.nullcontext()), ("no git", mock.patch.object(subprocess, "run", side_effect=FileNotFoundError("git")))):
+            with self.subTest(why), there:
+                code, out, _ = self.tool(f)
+                self.assertEqual(code, 0)
+                self.assertNotIn(none, out)
+                self.assertIn("Its callers are unknown", out)
+                self.assertIsNone(json.loads(self.tool(f, "--json")[1])[0]["callers"])
+        subprocess.run(["git", "init", "-q"], cwd=self.d, check=True)
+        self.assertIn(none, self.tool(f)[1])
+        self.assertEqual(json.loads(self.tool(f, "--json")[1])[0]["callers"], [])
+        self.write("tests/test_shop.py", "Basket('a').total()\n")
+        out = self.tool(f)[1]
+        self.assertNotIn(none, out)
+        self.assertIn("Only tests call it: tests/test_shop.py", out)
+
+    def test_callers_where_names_are_not_ascii_and_git_paints(self):
+        f = self.write("Jörg Ünit/größe.py", 'def fak(n):\n    """n → n!"""\n    return secret if n < 2 else n * fak(n - 1)\n')
+        self.write("Jörg Ünit/zähl.py", "print(fak(3))\n")
+        for args in (["init", "-q"], ["config", "color.ui", "always"]):
+            subprocess.run(["git", *args], cwd=Path(f).parent, check=True)
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+        for mode in ("0", "1"):                                       # 0: Windows gives a program its own code page, not UTF-8
+            r = subprocess.run([sys.executable, "-X", "utf8=" + mode, tw.__file__, "spec", f + "::fak"], capture_output=True, env=env)
+            self.assertEqual((r.returncode, r.stderr), (0, b""), mode)
+            out = r.stdout.decode("utf-8").replace("\r\n", "\n")
+            self.assertIn('"""n → n!"""', out)
+            self.assertTrue(out.endswith("Called in:\n  zähl.py:1: print(fak(3))\n"), out)
+            self.assertNotIn("secret", out)
 
     def test_callers_in_languages_with_braces(self):
         self.write("A.java", "class A {\n    A(int n) {\n        secret();\n    }\n    int total(int a) {\n        return secret;\n    }\n}\n")

@@ -733,7 +733,7 @@ def newfail(cmd, base, cwd, match, before, after, as_json):
         if not cmd:
             raise ValueError("give --cmd, or --before and --after together")
         cwd = Path(cwd).resolve()
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True)
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if top.returncode:
             raise ValueError("not a git repository")
         root = Path(top.stdout.strip()).resolve()
@@ -1253,4 +1253,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):                           # a pipe on Windows is cp1252: an arrow in a docstring ended the run
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())
