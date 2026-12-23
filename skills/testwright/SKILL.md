@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.6.0
+  version: 0.6.1
 ---
 
 # testwright
@@ -52,6 +52,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 6. A passing test can sit on a number nobody measured. `TW invented <src>` lists JavaScript, TypeScript and Python code that returns a random value as a latency, accuracy, coverage, count or health result: a stub left in production, green under any test that checks only a shape or a range. Replace each with a real measurement, or make the output itself say it is simulated; a comment in the source never reaches the caller. A clean run proves little (hard-coded numbers and unusual names pass), so for a metric that matters also change its input and check that the number moves.
 7. Code that asks a language model needs tests for the answers it should not get. `TW badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'` stands in for the model (Ollama, OpenAI, Anthropic, or `--cli claude`), answers empty, cut off, refusing, failing and so on, and lists what the program takes for a yes. What else such code lacks: [model-calls](../../references/model-calls.md).
+8. A check can pass because it checked nothing. For a command-line tool, run every option that sets a limit once through the command line with a value that must turn the verdict, and one mistyped option: it has to be refused. For a tool that compares, compare a thing with itself first. (L-025, L-027)
 
 ## 5. Legacy code without tests
 
