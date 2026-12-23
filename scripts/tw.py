@@ -4,7 +4,7 @@
 Commands:
   detect [DIR]                  stacks and runners found in DIR
   parse FILE... [--before F... [--roots OLD NEW]] [--json]
-                                TRX / NUnit / JUnit XML / Jest-Vitest JSON -> one summary; --before compares with
+                                TRX / NUnit / JUnit XML / Jest-Vitest-Mocha JSON -> one summary; --before compares with
                                 an earlier report: new failures, tests gone, tests no longer run;
                                 --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
@@ -236,11 +236,13 @@ def parse_xml(path):
     # JUnit (pytest, jest-junit, many others)
     above = {child: el for el in root.iter() for child in el}
     for el in root.iter("testcase"):
-        file, up = el.get("file"), el
-        while not file and up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
+        file, up, suite = el.get("file"), el, []
+        while up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
             up = above[up]
-            file = up.get("file")
-        status, msg = "passed", ""
+            file = file or up.get("file")
+            suite.insert(0, up.get("name") or "")
+        # GoogleTest and CTest mark a disabled test here and nowhere else
+        status, msg = "skipped" if el.get("status") in ("notrun", "disabled") else "passed", ""
         for child in el:
             t = _local(child.tag)
             if t in ("failure", "error"):
@@ -251,14 +253,28 @@ def parse_xml(path):
         if el.get("classname"):
             name = f"{el.get('classname')}.{name}"
         tests.append({"name": name, "title": el.get("name"), "file": file, "status": status,
-                      "time": _f(el.get("time")), "message": msg})
+                      "suite": " > ".join(filter(None, suite)), "time": _f(el.get("time")), "message": msg})
     return "junit", tests
 
 
 def parse_json(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     tests = []
-    for suite in data.get("testResults", []):
+    if "failures" in data and "passes" in data:  # mocha --reporter json; a hook that fails is in `failures` alone
+        for key, status in (("passes", "passed"), ("failures", "failed"), ("pending", "skipped")):
+            tests += [{"name": t.get("fullTitle"), "title": t.get("title"), "file": t.get("file"), "status": status,
+                       "time": _f(t.get("duration")) / 1000.0, "message": (t.get("err") or {}).get("message") or ""}
+                      for t in data.get(key) or []]
+        return "mocha", tests
+    if "testResults" not in data:
+        return "unknown", tests
+    for suite in data["testResults"]:
+        if suite.get("status") == "failed" and all(a.get("status") != "failed" for a in suite.get("assertionResults", [])):
+            # it did not load, or a hook outside the tests failed: red under the name of the file, as Node writes it
+            file = str(suite.get("name"))
+            base = re.split(r"[\\/]", file)[-1]
+            why = " ".join(re.sub(r"\x1b\[[\d;]*m|●", " ", suite.get("message") or "").split())
+            tests.append({"name": base, "title": base, "file": file, "status": "failed", "time": 0.0, "message": f"{file}: {why}"})
         for a in suite.get("assertionResults", []):
             st = a.get("status", "")
             status = {"passed": "passed", "failed": "failed"}.get(st, "skipped")
@@ -286,10 +302,12 @@ def summarize(tests, fmt=None):
     return s
 
 
-def load_tests(files):
+def load_tests(files, strict=False):
     tests, fmts = [], set()
     for f in files:
         fmt, t = parse_file(f)
+        if strict and fmt == "unknown":  # `run` reads whatever lies in the results folder, coverage included
+            raise ValueError(f"{f} is JSON, but no report of Jest, Vitest or Mocha")
         fmts.add(fmt)
         tests += t
     return ",".join(sorted(fmts)), tests
@@ -1171,7 +1189,7 @@ def main(argv=None):
         if a.cmd == "detect":
             print(json.dumps(detect(a.dir), indent=2)); return 0
         if a.cmd == "parse":
-            fmt, tests = load_tests(a.files)
+            fmt, tests = load_tests(a.files, strict=True)
             s = summarize(tests, fmt)
             if a.roots and a.before is None:
                 raise ValueError("--roots goes with --before")
@@ -1180,7 +1198,7 @@ def main(argv=None):
             import suitediff
             if {Path(f).resolve() for f in a.before} & {Path(f).resolve() for f in a.files}:
                 raise ValueError("the same file is given as the earlier and the later report")
-            s["against"] = suitediff.compare(load_tests(a.before)[1], tests, a.roots)
+            s["against"] = suitediff.compare(load_tests(a.before, strict=True)[1], tests, a.roots)
             print_summary(s, a.json)
             if not a.json:
                 print("\n".join(suitediff.lines(s["against"])))
