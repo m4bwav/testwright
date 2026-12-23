@@ -11,8 +11,8 @@ Commands:
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
-  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, short waits,
-                                vague names, Python objects built with the constructor skipped
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, short waits, vague names,
+                                Python objects built with the constructor skipped
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600]
                                 is it slower? runs CMD in turn in the old version (a worktree at REF) and here, until
@@ -438,7 +438,7 @@ NEVER_FAIL = [
     (re.compile(r"^\s*assert\s+[^,]+\bis\s+not\s+None\s*(?:#.*)?$"), "only checks the value exists (weak alone)"),
     (re.compile(r"\.(?:toBeTruthy|toBeFalsy)\(\)"), "only checks truthiness; assert the exact value"),
 ]
-# Vague test names. Technique adapted from github/awesome-copilot
+# Fixed waits and vague test names. Technique adapted from github/awesome-copilot
 # instructions/qa-engineering-best-practices.instructions.md (MIT), written fresh.
 VAGUE_WORDS = {"", "it", "works", "basic", "simple", "stuff", "thing", "things", "check", "run", "foo", "bar",
                "tmp", "temp", "example", "sample", "case", "all", "something", "misc", "new", "one"}
