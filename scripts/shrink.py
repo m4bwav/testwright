@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -401,6 +402,48 @@ def plumbing(hooks):
     return git, must
 
 
+def links_left(folder):
+    """Windows: take every link out of `folder`, never what it points to, and never look behind one. Gives [(path, error)] for what
+    could not be taken out or looked into."""
+    folder = os.path.abspath(folder)
+    left, todo = [], [folder if folder.startswith("\\\\") else "\\\\?\\" + folder]     # that prefix allows paths over 260 characters
+    while todo:
+        path = todo.pop()
+        try:
+            with os.scandir(path) as entries:
+                for entry in list(entries):
+                    path, st = entry.path, entry.stat(follow_symlinks=False)
+                    is_dir = st.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY
+                    if st.st_reparse_tag & 0x20000000:          # stands for another place: junction, symbolic link. os.path.islink does not know junctions
+                        try:
+                            (os.rmdir if is_dir else os.unlink)(path)       # neither can delete a folder with something in it
+                        except OSError as e:
+                            left.append((path, e))
+                    elif is_dir:
+                        todo.append(path)
+        except OSError as e:
+            left.append((path, e))
+    return [(path[4:] if path.startswith("\\\\?\\") else path, e) for path, e in left]
+
+
+def drop(tmp, tree, repo):
+    """Delete the temporary folder `tmp` with `tree` in it, a worktree of `repo` (None: none was made). A command of the user ran in
+    there and may have linked a real folder, such as node_modules. Git for Windows before 2.54 goes through a junction and deletes what
+    is in the real folder, so the links go first. While one could be left, nothing is deleted."""
+    left = links_left(tmp) if os.name == "nt" else []
+    if left:
+        print("NOT DELETED: the temporary folder %s, because it may still hold a link, and deleting through a link can empty the folder it points to. "
+              "Take the link out (cmd /c rmdir \"LINK\", without /s), delete the folder, then run git worktree prune." % tmp, file=sys.stderr)
+        for path, e in left[:5]:
+            print("  %s: %s" % (path, e.strerror or e), file=sys.stderr)
+        if len(left) > 5:
+            print("  and %d more" % (len(left) - 5), file=sys.stderr)
+        return
+    if tree and repo:
+        subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(tree)], capture_output=True)
+    shutil.rmtree(tmp, ignore_errors=True)      # git leaves the folder when an ignored link such as node_modules is in it
+
+
 def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None, still=()):
     """([[(file, header, hunk)]], report): each list alone is enough to break `good`, and none of its hunks can go.
     Files in `still` stay as they are in `good`."""
@@ -456,9 +499,7 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
         return [[parts[k] for k in c] for c in causes], dict(probe.report(full), before=len(parts), after=len(set(sum(causes, ()))), causes=len(causes),
                                                              files=len({p[0] for p in parts}), without_them=left, unit="hunk")
     finally:
-        if top:
-            git(top, "worktree", "remove", "--force", tree)
-        shutil.rmtree(tmp, ignore_errors=True)      # git leaves the folder when an ignored link such as node_modules is in it
+        drop(tmp, tree, top)
 
 
 def _short(text, where=""):

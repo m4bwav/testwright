@@ -191,9 +191,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         return dict(about(hi), clear=clear, failure=said[start], before=parent and about(parent), since=None if clear or since == hi else about(since),
                     runs=probe.runs, tried={c[:10]: tried[c] for c in tried}, brought=bring, shallow=ask("rev-parse", "--is-shallow-repository") == "true")
     finally:
-        if top:
-            git(top, "worktree", "remove", "--force", str(tree))
-        shutil.rmtree(tmp, ignore_errors=True)
+        shrink.drop(tmp, tree, top)
 
 
 def lines(r):
