@@ -25,6 +25,8 @@ Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Ra
 ## Bot playthroughs
 A scripted or random-walk bot drives input or a game command API for N minutes and fails on any exception in the log, no progress within a time limit (softlock), or frame rate under a floor. Record the seed. Hand the log to logwright (`lgw.py query <log> --grind`) and its proposals to grindwright. Start with scripted bots; ML-Agents is heavy.
 
+Test hooks and command APIs refuse what they do not know. A name, field or number the game cannot use is an error that lists the valid ones, never a quiet no-op and never a fallback to some other action: bots and `--eval` strings get no type check, so a typo otherwise reads as a game bug or a pass. Add one test that sends a wrong name and expects the error. A command whose own work failed (a load that was caught and logged) must not return success either. <!-- harvestwright: openroom https://github.com/MiniMax-AI/OpenRoom tier - 2026-12-22 -->
+
 ## Benchmarks that mean something
 - Interleave A and B runs (old, new, old, new) at a fixed resolution on the dedicated GPU; never "old this morning, new tonight", and not while other jobs run. Run A against A first: a gap smaller than the spread between runs of the same build is no difference (one developer's laptop spread about 2 ms). `TW perf --cmd "<bench> {}" --base REF` takes the turns, counts the spread and stops when it is enough.
 - Heat changes the numbers. Log the GPU temperature (and clock, where the tool gives it) with every run, and wait for it to drop back to its starting value before the next one: one laptop GPU at about 75 C throttled and doubled frame times. A run taken hot is rerun, not averaged in.

@@ -59,12 +59,26 @@ Testing:
 - Magnitude: major
 - Applied: `tw.py spec`, SKILL.md section 1
 
+### R-20261222-5 · 2026-12-22 · A test server left over from an earlier build
+- Summary: The write-up of a browser DJ trainer lists what broke while an agent built it; one row is that the tests ran against code already changed, because the runner had reused an old preview server. `tw.py serve` did the same: it took any listener on the port as its own server, printed "up", ran the tests against the old build and exited 0, even when the new server had died because the port was taken. It now refuses a port that is in use. The same probe only knew 127.0.0.1, so a Node server told to listen on `localhost` (`::1` on some machines) timed out although it was up; it now tries both. Playwright's `reuseExistingServer: !process.env.CI`, the value its docs suggest, keeps the trap open on a developer machine.
+- Track: practice
+- Sources: https://www.theluckystrike.co.uk/writing/dj-trainer, https://playwright.dev/docs/api/class-testconfig#test-config-web-server
+- Magnitude: minor
+- Applied: `tw.py serve`, SKILL.md section 2, js.md
+
 ### R-20261222-9 · 2026-12-22 · Biscepter: bisect where past bugs were, not in the middle
 - Summary: The paper gives each commit the weight of the past bugs that were found exactly that many commits later, and tries the weighted median instead of the middle. In GCC, Linux and MariaDB half of 8,172 guilty commits lie in the newest 0.7% of the history, and on held-out bugs a search took 12.7 steps instead of 17.1 (replayed from records; nothing was built or run). Repeated here on ten other projects from their "Fixes:" lines: the gain is real when no version that passes is known (10% fewer runs on average, 26% on 38 regressions of Python packages), and a formula without records is as good as the learned weights. From a release known to pass nothing is left of it: the learned weights fall back to halving and the formula costs 13% more. The bigger find came from running real tests: `git bisect run` with a test newer than its bug named a wrong commit in 33 of 36 cases, because old versions do not have the test.
 - Track: subject
 - Sources: https://arxiv.org/abs/2610.02995; measurements in [ai-docs/log/2026-12-22-name-the-guilty-commit.md](ai-docs/log/2026-12-22-name-the-guilty-commit.md)
 - Magnitude: major
 - Applied: `tw.py bisect`, SKILL.md section 2, references/bughunt.md step 7
+
+### R-20261222-13 · 2026-12-22 · Flake Laundering: when "do not touch the tests" does harm
+- Summary: 229 scored runs of a coding agent with one model, planned and registered beforehand. Asked only for a green CI it weakened no right test in 60 runs, so the fear behind most test rules did not show. Told not to change tests it repaired wrong ones in 0 of 10 runs instead of 9, and bent right code to fit them. Told that either side may be wrong, to find out which and to say how it knows, it repaired 10 of 10 and weakened none of 40 right ones, for half as much time again (94 against 57 s in the middle). Small: one model, small apps, two tasks with a wrong test. Tried here on 42 cases from real fixes with two local models, one prompt, no tools: 48 of 84 ended right with the balanced wording, 38 with the rule we had, 44 without a rule.
+- Track: practice
+- Sources: https://doi.org/10.5281/zenodo.23721575, https://github.com/zaidwhy/flake-laundering (code MIT, text CC BY); measurements in [ai-docs/log/2026-12-22-the-rule-for-a-red-test.md](ai-docs/log/2026-12-22-the-rule-for-a-red-test.md)
+- Magnitude: minor
+- Applied: SKILL.md (Rules), eval case `wrongtest`
 
 ### R-20261222-7 · 2026-12-22 · Narrowing a failure down: Zeller, Why Programs Fail
 - Summary: The book's methods for the time after a test has failed, each measured here on real bugs before it was built. (1) Cutting a failing input by halves, quarters and so on until no single piece can go (chapter 5). It works well once "the same failure" is compared by kind and place, which the book asks for in one page of chapter 13. (2) The same search over the hunks of a change (chapter 13). It finds one to five hunks in most cases, though `git bisect` beats it when there are commits to walk through. (3) Comparing which code failing and passing runs execute (chapter 11). The study it cites had 18 of 20 defects in the most suspect fifth of the code, on small programs; on 252 real bugs of nine Python packages the changed function was among the first three in 52%. (4) Files with past fixes and many changes have more later fixes (chapter 16). Held up in 11 of 12 repositories. Not built: the debugging logbook and the rules for fixing (one fix at a time, take back a fix that did not help, look for the same mistake elsewhere), because only runs with agents that debug could show a gain.
@@ -107,6 +121,13 @@ Testing:
 - Sources: https://github.com/ishandutta2007/claude-agent-orchestration (commit 0bb750b: v3/@claude-flow/cli/src/mcp-tools/github-tools.ts, system-tools.ts, neural-tools.ts; v3/@claude-flow/swarm/src/attention-coordinator.ts; v3/implementation/adrs/ADR-STATUS-SUMMARY.md)
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
+
+### R-20261222-14 · 2026-12-22 · Tests that skip the constructor
+- Summary: Read, not run. nanolize (NVIDIA, Apache-2.0) rewrites a repository and keeps only the behaviour its tests pin, so its test designer and reviewer prompts refuse a test whose object was made with the constructor skipped: it pins the implementation. The pattern is common in public Python suites, nanolize's own included. Only the rule was taken; the code is new.
+- Track: practice
+- Sources: https://github.com/NVlabs/nanolize (docs/prompts.md: Test designer, Test reviewer)
+- Magnitude: minor
+- Applied: `tw.py lint` (scripts/noinit.py), SKILL.md section 4
 
 ### R-20261222-6 · 2026-12-22 · A restore that only runs when the process lives
 - Summary: thermalctl (Rust, MIT, one release) changes clock and power limits and writes the way back to a file, which the next start replays after a crash or a power cut. `oldfail` had the same exposure: it held the fix in memory only while the old code was in place, so a kill at that moment lost uncommitted work, and the next run took the old code for the fix and reported the files as restored. Read in thermalctl's source: it writes its file after the change, not before as its comment says, and deletes it even when the undo failed. `undo.py` does both the other way round, and like thermalctl allows one run at a time: two overlapping runs took each other's old code for the fix.

@@ -11,7 +11,8 @@ Commands:
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
-  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names,
+                                Python objects built with the constructor skipped
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600]
                                 is it slower? runs CMD in turn in the old version (a worktree at REF) and here, until
@@ -34,7 +35,8 @@ Commands:
   dupes [PATHS] [--threshold 0.82] [--min-lines 4] [--json]
                                 near-duplicate Python functions by structural Jaccard
   serve --server CMD --port N [--server CMD --port N ...] [--timeout S] -- COMMAND...
-                                start servers, wait for their ports, run COMMAND, kill the server
+                                start servers (exit 2 if a port is already in use), wait for
+                                their ports, run COMMAND, kill the server
                                 process trees, exit with COMMAND's code (2 if a port never opens)
   newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
                                 run a check (lint, validator, test run) at REF and on the working files,
@@ -457,8 +459,10 @@ ASSERT_ANY = re.compile(r"\b(assert|Assert\.|expect\(|Verify\(|Should|\.should|R
 
 
 def lint_file(path):
-    findings = []
-    lines = Path(path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    text = Path(path).read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    import noinit
+    findings = noinit.find(text) if Path(path).suffix == ".py" else []
     for i, line in enumerate(lines, 1):
         for rx, why in NEVER_FAIL:
             if rx.search(line):
@@ -1009,13 +1013,16 @@ def model(path, mermaid, max_states, as_json, mutants=False):
 
 
 # harvestwright: as-with-server https://github.com/anthropics/skills/tree/6e83444/skills/webapp-testing tier - 2026-12-04 (Technique adapted from anthropics/skills webapp-testing (Apache-2.0); serve command)
-def _port_open(port, host="127.0.0.1"):
+# harvestwright: luckystrike-dj-trainer https://www.theluckystrike.co.uk/writing/dj-trainer tier - 2026-12-22 (an old server on the port)
+def _port_open(port):
     import socket
-    try:
-        with socket.create_connection((host, port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    for host in ("127.0.0.1", "::1"):  # a dev server told "localhost" may listen on ::1 only
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _start_server(cmd):
@@ -1053,6 +1060,16 @@ def serve(servers, ports, timeout, command):
         command = command[1:]
     if not servers or len(servers) != len(ports) or not command:
         print("error: give each --server a --port, and a command after --", file=sys.stderr)
+        return 2
+    twice = sorted({port for port in ports if ports.count(port) > 1})
+    if twice:  # the second server dies on the taken port, and the first one answers for both
+        print(f"error: port {', '.join(map(str, twice))} given to more than one --server", file=sys.stderr)
+        return 2
+    busy = [port for port in ports if _port_open(port)]
+    if busy:  # the old server would answer, and the tests would pass or fail on its code
+        for port in busy:
+            print(f"serve: port {port} is already in use, so the tests would run against that server and not "
+                  "yours. Stop it, or give your server another port.", file=sys.stderr)
         return 2
     procs = []
     try:

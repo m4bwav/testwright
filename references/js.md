@@ -6,4 +6,4 @@
 - `TW run` uses these; `TW parse out/vitest.json` reads either JSON.
 - Check flags against `npx vitest --help` or `npx jest --help` for the installed version before putting them in CI.
 - Characterization: `toMatchSnapshot`, `toMatchFileSnapshot`; update with `-u` only after reading the diff. Property tests: fast-check.
-- Browser end-to-end is not this plugin: webapp-testing or Playwright.
+- Browser end-to-end is not this plugin: webapp-testing or Playwright. In a Playwright config set `webServer.reuseExistingServer: false` for agent runs: with `true` (or the common `!process.env.CI`, which is true on your machine) a server left over from an earlier build answers the tests. https://playwright.dev/docs/api/class-testconfig#test-config-web-server (checked 2026-12-22).
