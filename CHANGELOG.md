@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.6.1 (2026-12-23)
+
+- SKILL.md, section 4: a check can pass because it checked nothing. Run every option that sets a limit once through the command line with a value that must turn the verdict, try one mistyped option, and let a tool that compares compare a thing with itself first. Reason: three documented limits of a public tool had never worked while all its tests were green, and a comparison named a winner between a page and itself in 39% of the runs (L-025, L-027).
+- Two more lessons from the same week: a second try can hide the first failure (L-026), and a test can be green only on the machine it was written on (L-028).
+
 ## 0.6.0 (2026-12-22)
 
 - New `tw.py perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600] [--dir D] [--json]` (code in `scripts/runs.py`): is this version slower, or is it noise? The old version runs in a temporary worktree and the new one here, in turn, until the answer is clear. Exit 1 slower, 0 not, 2 not settled, with the number of runs that would settle it. Reason: `perf` compared one run with one golden. On a busy desktop that called 25 to 29% of unchanged programs slower and missed half of the slowdowns of 10%. A golden from half an hour before was worse still: 88% false alarms with 15 runs on each side. When to stop is the idea of "Stop When It Matters" (doi 10.1145/3832783.3834367): once the noise is small enough to show a change as big as the tolerance. Tested on five programs not used while tuning: 4 to 5% false alarms, 55% of the 10% slowdowns and 77 to 80% of the 20% ones found, most of the others reported as not settled. On the times of seven CI steps 7% false alarms instead of 20%, and 79% of the 10% slowdowns instead of 52%. Limits and numbers per set: [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md).
