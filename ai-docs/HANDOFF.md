@@ -1,7 +1,7 @@
 # testwright repo handoff
 Status 2026-12-22: 0.6.0 (`spec`, `badmodel`, `perf --cmd`, `serve` refuses a taken port, `lint` finds skipped constructors, the rule for a red test). Pull requests 44, 46, 49, 55 and 56 are merged, none was left open.
 
-Tests: `python -m unittest discover -s tests` takes 5 to 7 minutes. The slow modules are test_guilty, test_shrink and test_suspect; one process per test there, 8 at a time, takes about a minute.
+Tests: `python tests/parallel.py`, about a minute.
 
 Open:
 - The eval cases `wrongtest` and `decoy-skill-evals` have not been run with an agent.

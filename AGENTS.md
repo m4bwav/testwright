@@ -16,7 +16,7 @@ testwright: one hub skill, `skills/testwright/`. `scripts/tw.py` is the CLI (sta
 
 ## Commands
 
-- Tests: `python -m unittest discover -s tests`
+- Tests: `python tests/parallel.py` (about a minute; `python -m unittest discover -s tests` takes 5 to 7)
 - Detect: `python scripts/tw.py detect <repo>`
 - Run: `python scripts/tw.py run <repo> --reruns 2`
 
