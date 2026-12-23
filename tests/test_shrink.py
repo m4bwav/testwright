@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -184,6 +185,20 @@ class Input(Folder):
         app = "import sys\nfor n, x in enumerate(open(sys.argv[1]), 1):\n    if '?' in x: raise ValueError('line %d is odd' % n)\n"
         code, said, small = self.shrink("a.txt", "a\nb\nc ?\n", app)
         self.assertEqual((code, small, "message" in said), (0, b"?", False))        # another line number is no other failure
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to remove a folder that a program stands in")
+    def test_what_was_ended_is_gone_when_run_returns(self):
+        child = "import subprocess, sys, time\nfor _ in range(3):\n    subprocess.Popen([sys.executable, '-c', 'x = bytearray(100000000); import time; time.sleep(60)'])\ntime.sleep(60)\n"
+        (self.dir / "child.py").write_text(child, encoding="utf-8")
+
+        def once(i):
+            folder = self.dir / f"stands-{i}"
+            folder.mkdir()
+            code = shrink.run(f'"{sys.executable}" ../child.py', folder, 1.5)[1]
+            folder.rmdir()
+            return code
+        with ThreadPoolExecutor(6) as several:                        # one at a time it hardly ever shows
+            self.assertEqual(list(several.map(once, range(18))), ["timeout"] * 18)
 
     def test_a_server_that_the_program_leaves_behind(self):
         # It has the output open and holds a port: each run would wait for it, or fail in another way
