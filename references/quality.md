@@ -12,7 +12,7 @@
 
 ## Tests that pass without checking
 
-`TW idle --cmd "pytest tests"` finds assertions that never ran in tests that pass. Over 20 public Python suites it named 11 tests. Five were holes nobody had seen: in click a test whose `runner.invoke` and assertions are indented into the command, which is never called; in sortedcontainers a test that starts with `return`.
+`TW idle --cmd "pytest tests"` finds assertions that never ran in tests that pass. In 28 public Python suites with 41,679 passing tests it named 11 tests, and `TW lint` none of them. Five were holes: in click a test whose `runner.invoke` and assertions are indented into the command, which is never called; in sortedcontainers a test that starts with `return`.
 
 - To trust: a listed assertion did not run. A second instrument (a call put before every assertion) agreed on all of them.
 - To read: whether that matters. Four of the 11 were fine, such as a branch for another version or a line that is there never to be reached.
