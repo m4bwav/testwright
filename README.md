@@ -11,6 +11,7 @@ The method works anywhere; stack knowledge grows. It already knows C#/.NET, Unit
 - Runs a suite into one summary: failures, flaky tests (failed, then passed on rerun), slow tests, and coverage of the lines you changed.
 - Judges whether the tests are any good: assertions that can never fail, tests with no assertion, tests that only check mocks, and mutation testing (Stryker.NET, StrykerJS, mutmut, or hand mutants for Unity and Luau).
 - Narrows a failure down: the functions to read first, the smallest input that still fails, the few hunks of a big change that broke the test.
+- Tests code that asks a language model, without a model: a stand-in answers badly in a dozen ways and lists what the program takes for a yes.
 - Pins legacy code with characterization tests before a refactor.
 - Learns new stacks: `tw.py detect` reports `unknown`, and the skill adds `references/<stack>.md` plus a learning.
 - Game testing: play mode, simulated input, seed replays, save/load round trips with old saves, bot playthroughs. Failing bot logs go to logwright.
@@ -50,6 +51,7 @@ python scripts/tw.py bisect --cmd "pytest tests/test_cart.py::test_total"
 python scripts/tw.py suspect --cmd "pytest tests/test_cart.py"
 python scripts/tw.py shrink failing.json --cmd "python app.py {}"
 python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"
+python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.

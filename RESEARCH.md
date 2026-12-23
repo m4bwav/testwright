@@ -37,6 +37,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261222-11 · 2026-12-22 · When code becomes a model call: what the call site forgets
+- Summary: 496 places in 40 open agent systems that ask a language model, each compared with what the code around it relies on (written down by an agent that had not seen the checks). 82% check something before and after, 5% check all of it, 63% of the expected checks are missing, and ten kinds of gap cover 99% of them. 38 of 60 tried gaps could be set off for real; a small change in code stopped all 38, a rule in the prompt only some. Used here: the ten gaps in our words with a test for each, and a stand-in model for the most dangerous one, a broken reply that counts as a yes. Not built: a scan that finds such places in the source, because what the code relies on takes reading.
+- Track: practice
+- Sources: https://arxiv.org/abs/2610.24545; measurements in [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md)
+- Magnitude: major
+- Applied: `tw.py badmodel`, references/model-calls.md, SKILL.md section 4
+
 ### R-20261222-12 · 2026-12-22 · Buggy code misleads the model that writes its tests
 - Summary: 233 Java bugs (Defects4J), 11 models. From code with a bug 3.8% of the tests assert it and 3.0% catch it; from the repaired code 0.5% and 8.5%. A description next to the code changes little. A description instead of the code, written after two questions (what is wrong here, what is missing), brings 32 fewer asserting tests and 56 more catching ones per model than a plain one. Stronger models are misled more. Held up here on 104 Python bugs with two small models: 19 of 208 asserted with the code in view, 4 without it. But no more bugs were caught (15 and 17), and more tests are simply wrong (67 instead of 52%). What people had already written (names, types, documentation, callers) did as well as a description by a model.
 - Track: practice
