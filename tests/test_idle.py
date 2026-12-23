@@ -32,6 +32,8 @@ CASES = {
     "partly": ("rows = load()\nassert rows == []\nfor r in rows:\n    assert r", (True, "the loop in line 4 has nothing to go through")),
     "helped": ("see([1])\nfor r in load():\n    assert r", (True, "the loop in line 3 has nothing to go through")),
     "fail": ("if load():\n    pytest.fail('x')\nfor r in load():\n    assert r", (True, "the loop in line 4 has nothing to go through")),
+    "guard": ("rows = load()\nif rows is None:\n    pytest.fail('no result')\nif not rows:\n    return\nassert rows[0] == 1", (True, "an earlier line leaves the block")),
+    "guard_try": ("try:\n    if load() is None:\n        pytest.fail('no result')\nexcept ValueError as e:\n    assert 'x' in str(e)", (True, "no exception comes to line 5")),
     "word": ("conversions = load()\nif conversions:\n    assert conversions[0]", (False, "`conversions` in line 3 is never true")),
     # nothing to say
     "own_name": ("Tool().test_own_name([])\nassert load() == []", None),
@@ -39,8 +41,7 @@ CASES = {
     "has": ("if getattr(sys, 'nope', None):\n    assert load() == 1\nif not hasattr(sys, 'nope'):\n    return\nassert load() == 1", None),
     "good": ("go = lambda *rows: rows\nassert (\n    len(load())\n    == 0\n), 'x'\nassert all(x for x in [1])", None),
     "all_once": ("for rows in ([1], []):\n    assert all(rows)", None),
-    "all_as_before": ("it = iter([1, 0, 2])\nassert not all(it)\nassert list(it) == [2]\nassert all([]) is True and all([0]) is False and all([1, 'a']) is True\n"
-                      "with pytest.raises(TypeError):\n    all(3)", None),
+    "all_as_before": ("it = iter([1, 0, 2])\nassert not all(it)\nassert list(it) == [2]\nassert all([]) is True and all([0]) is False and all([1, 'a']) is True\nwith pytest.raises(TypeError):\n    all(3)", None),
     "no_such": ("assert not any(r < 0 for r in load())", None),
     "machine": ("if sys.platform.startswith('nope'):\n    assert load() == 1\nassert load() == []", None),
     "flag": ("if NEW:\n    assert load() == 1\nassert load() == []", None),

@@ -114,7 +114,7 @@ def why(way, lines, local):
         return any(n in lines for x in nodes for n in range(x.lineno, x.end_lineno + 1))
 
     def checks(nodes):
-        return any(check(n) and ran(n) for x in nodes for n in ast.walk(x))
+        return any(check(n) and ran(n) and not isinstance(n, ast.If) for x in nodes for n in ast.walk(x))   # `if wrong: fail()` excuses no other
 
     def elsewhere(x):
         if isinstance(x, ast.Try):
