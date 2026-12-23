@@ -210,10 +210,11 @@ class Junctions(Commands, Linked):
         self.assertFalse((self.real["real"] / "sub/new.txt").exists())
 
     def test_the_command_makes_the_link(self):
-        """shrink: where the change adds a folder, where it takes one away, and elsewhere"""
-        self.history({"old/a.txt": "theirs", "old/new.txt": "theirs"}, {"old": None, "vendor/a.txt": "theirs", "vendor/new.txt": "theirs"})
-        links = "".join('(if not exist %s mklink /J %s "%s") & ' % (name, name, self.folder(name)) for name in ("old", "vendor"))
-        self.right("1 of 6 hunks", "shrink", "--diff", "HEAD~1", "--cmd", links + 'mklink /J other "%s" && %s' % (self.folder("other"), self.CHECK))
+        """shrink: where the change adds a folder or an ignored file, where it takes a folder away, and elsewhere"""
+        self.history({"old/a.txt": "theirs", "old/new.txt": "theirs", ".gitignore": "file"},
+                     {"old": None, "vendor/a.txt": "theirs", "vendor/new.txt": "theirs", ".gitignore": "", "file": "theirs"})
+        links = "".join('(if not exist %s mklink /J %s "%s") & ' % (name, name, self.folder(name)) for name in ("old", "vendor", "file"))
+        self.right("1 of 8 hunks", "shrink", "--diff", "HEAD~1", "--cmd", links + 'mklink /J other "%s" && %s' % (self.folder("other"), self.CHECK))
         self.assertEqual([name for name in self.real if (self.real[name] / "new.txt").exists()], [])
 
     def test_a_refusal(self):

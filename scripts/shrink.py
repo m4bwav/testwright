@@ -416,8 +416,7 @@ def is_link(path):
 
 
 def each_link(folder, act):
-    """Windows: act(path) for every link in `folder`, never looking behind one. Gives [(path, error)] where that failed or a folder could not
-    be looked into."""
+    """Windows: act(path) for every link in `folder`, never looking behind one. Gives [(path, error)] of what failed or could not be looked into."""
     left, todo = [], [far(folder)] if os.name == "nt" else []
     while todo:
         path = todo.pop()
@@ -527,8 +526,8 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
             links, back = aside(tree)
             git(tree, "checkout", "-q", "-f", "--", ".")
             for f in added:             # git clean leaves a file alone that .gitignore names
-                if f.is_symlink() or not f.is_dir():
-                    f.unlink(missing_ok=True)
+                if os.path.lexists(f):  # a folder there is the empty one that keeps the place of a link
+                    (f.unlink if f.is_symlink() or not f.is_dir() else f.rmdir)()
             git(tree, "clean", "-f", "-d", "-q", *("--exclude=/" + m for m in made))
             code, _, err = git(tree, "apply", "--whitespace=nowarn", "-", data=patch([parts[k] for k in ks])) if ks else (0, "", "")
             back()
