@@ -137,7 +137,7 @@ def why(way, lines, local):
             return "no exception comes to line %d" % up.lineno
         if isinstance(up, (ast.For, ast.AsyncFor, ast.While)):
             return "the loop in line %d has nothing to go through" % up.lineno if field == "body" else None
-        return "%s() is never called" % up.name if hasattr(up, "name") else "line %d does not get there" % up.lineno
+        return "%s() is never called" % up.name if hasattr(up, "name") else "the block of line %d is left before it" % up.lineno
     return None
 
 

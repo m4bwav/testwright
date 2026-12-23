@@ -27,6 +27,7 @@ CASES = {
     "after": ("with pytest.raises(ValueError):\n    int('x')\n    assert load() is None", (True, "an earlier line leaves the block")),
     "return": ("return\nassert load() is None", (False, "an earlier line leaves the block")),
     "inside": ("def cli():\n    assert load() == 1\nprint(cli)", (False, "cli() is never called")),
+    "no_tool": ("try:\n    open('nope')\nexcept OSError:\n    pass\nelse:\n    assert load() == 1", (False, "the block of line 2 is left before it")),
     "partly": ("rows = load()\nassert rows == []\nfor r in rows:\n    assert r", (True, "the loop in line 4 has nothing to go through")),
     "helped": ("check_rows([1])\nfor r in load():\n    assert r", (True, "the loop in line 3 has nothing to go through")),
     # nothing to say
