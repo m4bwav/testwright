@@ -80,7 +80,7 @@ class Idle(unittest.TestCase):
             with mock.patch.dict(os.environ, old):
                 code, out, err = self.idle(text, "--json")
             got = json.loads(out)
-            self.assertEqual((code, err, got["passing"]), (1, "", len(CASES) - 1))
+            self.assertEqual((code, err, got["passing"], got.get("note")), (1, "", len(CASES) - 1, None))
             found = {r["test"]: r for r in got["tests"]}
             self.assertEqual(sorted(found), sorted(want))
             for name, (start, (checked, reason)) in want.items():
@@ -91,7 +91,7 @@ class Idle(unittest.TestCase):
     def test_cases_of_one_test_count_together(self):
         text = HEAD + ("@pytest.mark.parametrize('n', [1, 0])\ndef test_n(n):\n    if n:\n        assert n == 1\n\f\n\n"
                        "@pytest.mark.parametrize('n', [0, 2])\ndef test_never(n):\n    if n == 1:\n        assert n\n\n\n"
-                       "class T(unittest.TestCase):\n    def test_pairs(self):\n        for a, b in zip(load(), [1]):\n            self.assertEqual(a, b)\n")
+                       "class T:\n    def test_pairs(self):\n        for a, b in zip(load(), [1]):\n            self.assertEqual(a, b)\n\n\nclass U(T, unittest.TestCase):\n    pass\n")
         code, out, _ = self.idle(text)
         self.assertEqual(code, 1)
         self.assertNotIn("test_n ", out)

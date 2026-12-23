@@ -16,9 +16,10 @@
 
 - To trust: a listed assertion did not run. A second instrument (a call put before every assertion) agreed on all of them.
 - To read: whether that matters. Four of the 11 were fine, such as a branch for another version or a line that is there never to be reached.
-- Not seen: assertions in helper functions, a `zip` that stops early, `not any(...)` over nothing. Left out on purpose: branches that depend on the platform, the version or an optional package.
-
-Repair: check the amount before the loop (`assert len(rows) == 3`), use `pytest.raises` instead of `try`/`except`, and `pytest.skip` when a tool is missing. Then break the code once and see the test fail. Jest and Vitest have a switch for it ([js](js.md)). Elsewhere put the check of the amount before each loop of assertions by hand.
+- Not seen: assertions inside a helper function, a block on one line (`for r in rows: assert r`), `ok = all(...)` before `assert ok`, `all(...)` as part of a longer condition, a `zip` that stops early, `not any(...)` over nothing, a test whose body never runs (`async def` in a plain `TestCase`).
+- Left out on purpose: branches that depend on the platform, the version or an optional package. They are told by their text, so any `if` on a name set outside the test, or with a word like `version` or `available` in it, is left out too. A platform check that the test keeps in a variable first is named.
+- CHECKS NOTHING can be wrong when the check sits in a helper that is no test support file by its name. Run the whole suite: with `-k` or `-x` a case that was left out counts as never run, and a note says so.
+- To repair: check the amount before the loop (`assert len(rows) == 3`), use `pytest.raises` instead of `try`/`except`, and `pytest.skip` when a tool is missing. Then break the code once and see the test fail. Jest and Vitest have a switch for it ([js](js.md)). Elsewhere put the check of the amount before each loop of assertions by hand.
 
 ## Pruning
 
