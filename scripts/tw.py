@@ -13,8 +13,13 @@ Commands:
                                 changed lines without coverage (diff-cover if installed)
   lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
-  perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
-                                compare a run's metrics JSON to a golden, append to a history file
+  perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600]
+                                is it slower? runs CMD in turn in the old version (a worktree at REF) and here, until
+                                the noise allows an answer; times CMD, or reads the metrics JSON it writes to {};
+                                exit 1 slower, 0 not, 2 unsure, with the number of runs that would settle it;
+                                --setup fetches what git ignores into the worktree, such as installed packages
+  perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
+                                compare the metrics JSON of one or more runs to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
                                 prove a test fails on the old code and passes on the fix, no git stash
   oldfail --restore [--dir D]   put the files back after an oldfail that was killed halfway
@@ -77,6 +82,7 @@ Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possi
 # harvestwright: ishandutta2007-claude-agent-orchestration https://github.com/ishandutta2007/claude-agent-orchestration tier - 2026-12-22 (invented, in invented.py)
 # harvestwright: 2607.22883 https://arxiv.org/abs/2607.22883 tier - 2026-12-22 (spec, in spec.py)
 # harvestwright: 2610.24545 https://arxiv.org/abs/2610.24545 tier - 2026-12-22 (badmodel, in badmodel.py)
+# harvestwright: w7221021874 https://doi.org/10.1145/3832783.3834367 tier - 2026-12-22 (perf on repeated runs, in runs.py)
 # harvestwright: as-template-baseline https://github.com/anthropics/skills/blob/6e83444/skills/pptx/SKILL.md tier - 2026-12-04 (newfail)
 # harvestwright: post-1y8ftyn https://www.reddit.com/r/ClaudeGameDev/comments/1y8ftyn/what_ive_learned_making_games_with_ai_coding/ tier - 2026-11-29 (oldfail; exercised_ counts in perf)
 # harvestwright: kevintngo-statechart-art https://github.com/kevintngo/statechart-art tier - 2026-11-28 (the model command)
@@ -568,57 +574,49 @@ def plan(root, top, as_json):
 # _per_sec, or is listed in a "higher_is_better" array in the file. An optional "label" is kept.
 
 def _metrics(d):
-    return {k: float(v) for k, v in d.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    """{name: [one value per run]}"""
+    def number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return {k: [float(x) for x in (v if isinstance(v, list) else [v])] for k, v in d.items()
+            if number(v) or isinstance(v, list) and v and all(number(x) for x in v)}
 
 
 def _higher_better(name, extra):
     return name in extra or name.endswith("_fps") or name.endswith("_per_sec")
 
 
-def perf_compare(run, golden, tolerance):
-    extra = set(run.get("higher_is_better", [])) | set(golden.get("higher_is_better", []))
-    rm, gm = _metrics(run), _metrics(golden)
-    rows = []
-    for k in sorted(set(rm) | set(gm)):
-        if k not in rm or k not in gm:
-            rows.append({"metric": k, "status": "missing" if k not in rm else "new",
-                         "golden": gm.get(k), "run": rm.get(k), "change_pct": None})
-            continue
-        g, r = gm[k], rm[k]
-        if k.startswith("exercised_") and r <= 0:
-            rows.append({"metric": k, "status": "unmeasured", "golden": g, "run": r, "change_pct": None})
-            continue
-        pct = 0.0 if g == r else (float("inf") if g == 0 else (r - g) / abs(g) * 100)
-        worse = -pct if _higher_better(k, extra) else pct
-        status = "regressed" if worse > tolerance else ("improved" if worse < -tolerance else "ok")
-        rows.append({"metric": k, "status": status, "golden": g, "run": r, "change_pct": round(pct, 2)})
-    return rows
-
-
-def perf(run_path, golden_path, history, tolerance, bless, as_json):
-    run = json.loads(Path(run_path).read_text(encoding="utf-8"))
-    gp = Path(golden_path)
+def perf(run_paths, golden_path, history, tolerance, bless, as_json):
+    import runs
+    told = [json.loads(Path(p).read_text(encoding="utf-8")) for p in run_paths]
+    run, gp = told[0], Path(golden_path)
+    if len(told) > 1:
+        run = {"label": told[-1].get("label"), "higher_is_better": sorted({k for t in told for k in t.get("higher_is_better", [])})}
+        for t in told:
+            for k, v in _metrics(t).items():
+                run.setdefault(k, []).extend(v)
     if bless or not gp.exists():
         gp.parent.mkdir(parents=True, exist_ok=True)
         gp.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
         print(f"golden written: {gp}")
         return 0
-    rows = perf_compare(run, json.loads(gp.read_text(encoding="utf-8")), tolerance)
-    bad = [r for r in rows if r["status"] in ("regressed", "missing", "unmeasured")]
+    golden = json.loads(gp.read_text(encoding="utf-8"))
+    rows = runs.compare(_metrics(run), _metrics(golden), tolerance, set(run.get("higher_is_better", [])) | set(golden.get("higher_is_better", [])))
+    notes = []
     if history:
         hp = Path(history)
         hp.parent.mkdir(parents=True, exist_ok=True)
-        entry = {"label": run.get("label"), "metrics": _metrics(run), "regressed": [r["metric"] for r in bad]}
+        past = [json.loads(x)["metrics"] for x in hp.read_text(encoding="utf-8").splitlines() if x.strip()] if hp.exists() else []
+        for r in rows:
+            known = "runs" not in r and r["change_pct"] is not None and runs.one_run([p[r["metric"]] for p in past if r["metric"] in p], tolerance)
+            if known and known[0] > tolerance:
+                r["shows_pct"], r["need"] = known
+                notes.append(f"{r['metric']}: earlier runs differ so much that one run only shows a change of {known[0]:g}% or more; "
+                             f"{tolerance:g}% takes about {known[1]} runs of each")
+        entry = {"label": run.get("label"), "metrics": {k: sum(v) / len(v) for k, v in _metrics(run).items()},
+                 "regressed": [r["metric"] for r in rows if r["status"] in ("regressed", "missing", "unmeasured")]}
         with hp.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
-    if as_json:
-        print(json.dumps(rows, indent=2))
-    else:
-        for r in rows:
-            ch = "" if r["change_pct"] is None else f"{r['change_pct']:+.1f}%"
-            print(f"{r['status']:9s}  {r['metric']}  golden={r['golden']}  run={r['run']}  {ch}")
-        print(f"{len(bad)} regressed or missing (tolerance {tolerance}%)")
-    return 1 if bad else 0
+    return runs.report(rows, tolerance, as_json, notes=notes)
 
 
 # ---------- oldfail ----------
@@ -1091,7 +1089,9 @@ def main(argv=None):
     p = sub.add_parser("lint"); p.add_argument("paths", nargs="+"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("plan"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--top", type=int, default=15); p.add_argument("--json", action="store_true")
-    p = sub.add_parser("perf"); p.add_argument("run"); p.add_argument("--golden", required=True)
+    p = sub.add_parser("perf"); p.add_argument("run", nargs="*"); p.add_argument("--golden")
+    p.add_argument("--cmd", dest="test_cmd"); p.add_argument("--base"); p.add_argument("--against"); p.add_argument("--setup"); p.add_argument("--dir", default=".")
+    p.add_argument("--max-runs", type=int, default=30); p.add_argument("--timeout", type=float, default=600.0)
     p.add_argument("--history"); p.add_argument("--tolerance", type=float, default=10.0)
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("oldfail"); p.add_argument("files", nargs="*"); p.add_argument("--cmd", dest="test_cmd")
@@ -1179,6 +1179,11 @@ def main(argv=None):
         if a.cmd == "plan":
             return plan(a.dir, a.top, a.json)
         if a.cmd == "perf":
+            if a.test_cmd and not (a.run or a.golden or a.history or a.bless):
+                import runs
+                return runs.versus(a.test_cmd, a.against, a.base, a.setup, a.dir, a.tolerance, a.max_runs, a.timeout, a.json)
+            if a.test_cmd or a.base or a.against or a.setup or not (a.run and a.golden):
+                raise ValueError("perf needs RUN... --golden G, or --cmd CMD with --base REF or --against CMD")
             return perf(a.run, a.golden, a.history, a.tolerance, a.bless, a.json)
         if a.cmd == "oldfail":
             import undo

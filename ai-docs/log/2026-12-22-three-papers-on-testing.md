@@ -6,6 +6,28 @@ summary: How perf on repeated runs, badmodel and spec were measured, with the nu
 ---
 Sources: doi 10.1145/3832783.3834367 (`perf`), arXiv 2610.24545 (`badmodel`), arXiv 2607.22883 (`spec`).
 
+## `perf`: slower, or noise?
+
+Wall times of real programs on a desktop that other work kept busy: 150 runs of each, one program after the other in turn, and the same again half an hour later. Then the length of 7 test steps in 60 CI runs each, in shuffled order. A slowdown is put in by multiplying the new times. Tolerance 10%, at most 30 runs of each. In percent of 1,000 to 1,400 draws per number:
+
+| Set | Route | False alarm at no change | Caught at +10% | Caught at +20% | Unsure | Runs of each |
+|---|---|---|---|---|---|---|
+| 5 programs not used while tuning, first session | one run against one (before) | 24.9 | 45.8 | 70.0 | 0 | 1 |
+| | in turn until settled | 3.7 | 55.1 | 76.9 | 22 to 30 | 11.2 |
+| The same, second session | one run against one (before) | 29.4 | 49.2 | 64.8 | 0 | 1 |
+| | in turn until settled | 4.5 | 55.1 | 79.7 | 20 to 31 | 14.1 |
+| 7 CI test steps, spread 9% | one run against one (before) | 19.6 | 51.5 | 77.1 | 0 | 1 |
+| | in turn until settled | 6.9 | 79.0 | 99.4 | 0 | 10.2 |
+
+- A threshold at the tolerance catches a slowdown as big as the tolerance half of the time, however many runs there are. The rule puts it at two thirds of the tolerance and asks for enough runs.
+- A golden from another hour: with 15 runs on each side and nothing changed, 88% false alarms on the five programs and 56% on six others. Ten of the eleven took 28 to 132% longer half an hour later, one took 8% less. More runs do not help against that. On the CI steps, where every run has a machine of its own, 15 against 15 gave 1.3%.
+- Longer benches (four runs added up): 88% caught at +10%, 0.4% false alarms, 7 runs of each.
+- Old and new are compared in pairs of neighbours, on a logarithmic scale, without the lowest and highest fifth. Without pairs 15% instead of 1% of the answers were unsure on the longer benches. Without the cut it was 49% instead of 41% on the noisiest set.
+- The paper stops only when the noise is small enough. Here a run also stops when the change is clearly beyond or below the threshold; on the noisiest set that found 80% instead of 56% of the 20% slowdowns, at 8% instead of 6% false alarms.
+- Made noise with a known spread of 9%: 5.9% false alarms, 77% caught at +10%. The first look comes at six runs, because at five it was 6.4%.
+- Two unchanged commands of this repository, `--base HEAD`: "ok" after 17 runs of each, +1.6% and +2.0%.
+- Left out: the correction for runs that resemble the run before (pairs do that job), and the wait until the noise estimate is flat, which is meant for warming up inside one process.
+
 ## `badmodel`: what the program takes for a yes
 
 | Program | Bad answers taken for a yes | Ended with 0, neither answer |
