@@ -99,6 +99,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
 
+### R-20261222-10 · 2026-12-22 · Tests that skip the constructor
+- Summary: Read, not run. nanolize (NVIDIA, Apache-2.0) rewrites a repository and keeps only the behaviour its tests pin, so its test designer and reviewer prompts refuse a test whose object was made with the constructor skipped: it pins the implementation. The pattern is common in public Python suites, nanolize's own included. Only the rule was taken; the code is new.
+- Track: practice
+- Sources: https://github.com/NVlabs/nanolize (docs/prompts.md: Test designer, Test reviewer)
+- Magnitude: minor
+- Applied: `tw.py lint` (scripts/noinit.py), SKILL.md section 4
+
 ### R-20261222-6 · 2026-12-22 · A restore that only runs when the process lives
 - Summary: thermalctl (Rust, MIT, one release) changes clock and power limits and writes the way back to a file, which the next start replays after a crash or a power cut. `oldfail` had the same exposure: it held the fix in memory only while the old code was in place, so a kill at that moment lost uncommitted work, and the next run took the old code for the fix and reported the files as restored. Read in thermalctl's source: it writes its file after the change, not before as its comment says, and deletes it even when the undo failed. `undo.py` does both the other way round, and like thermalctl allows one run at a time: two overlapping runs took each other's old code for the fix.
 - Track: practice

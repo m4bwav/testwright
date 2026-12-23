@@ -42,7 +42,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 ## 4. Are the tests any good
 
-1. `TW lint <tests dir>` flags assertions that can never fail (`assert True`, `Assert.True(true)`, a value compared with itself), tests with no assertion, tests that assert only on mocks, truthy-only checks (`toBeTruthy()`), fixed sleeps, and vague names (`test1`, `test_works`, `it('check')`).
+1. `TW lint <tests dir>` flags assertions that can never fail (`assert True`, `Assert.True(true)`, a value compared with itself), tests with no assertion, tests that assert only on mocks, truthy-only checks (`toBeTruthy()`), fixed sleeps, vague names (`test1`, `test_works`, `it('check')`), and Python objects built with their constructor skipped (`s = Service.__new__(Service); s.db = fake`), which pin private state.
 2. Mutation testing on changed code proves the tests catch breakage: [quality](../../references/quality.md) has Stryker.NET, StrykerJS and mutmut. Unity and Luau have no tool: make three to five hand mutants (flip a comparison, drop a call, off by one) in a worktree and confirm a test fails for each.
 3. `TW crap <src> --coverage coverage.json` ranks Python functions by CRAP (complexity times missing coverage; over 30 is complex and under-tested, test or split those first); `TW dupes <src>` lists near-duplicate functions worth one shared helper.
 4. Before claiming a new test works, break the code it covers once and watch it fail.

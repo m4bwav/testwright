@@ -11,7 +11,8 @@ Commands:
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
-  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names,
+                                Python objects built with the constructor skipped
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf RUN --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare a run's metrics JSON to a golden, append to a history file
@@ -443,8 +444,10 @@ ASSERT_ANY = re.compile(r"\b(assert|Assert\.|expect\(|Verify\(|Should|\.should|R
 
 
 def lint_file(path):
-    findings = []
-    lines = Path(path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    text = Path(path).read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    import noinit
+    findings = noinit.find(text) if Path(path).suffix == ".py" else []
     for i, line in enumerate(lines, 1):
         for rx, why in NEVER_FAIL:
             if rx.search(line):
