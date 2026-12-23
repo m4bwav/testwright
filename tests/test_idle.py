@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 import tw  # noqa: E402
 
 PYTEST = '"%s" -m pytest -q -p no:cacheprovider ' % sys.executable
-HEAD = "import sys, unittest, pytest\nNEW = False\n\n\ndef load():\n    return []\n\n\ndef check_rows(rows):\n    for r in rows:\n        assert r\n\n\n"
+HEAD = "import sys, unittest, pytest\nNEW = False\n\n\ndef load():\n    return []\n\n\ndef see(rows):\n    for r in rows:\n        assert r\n\n\n"
 # name: (body, what is said about it: None, or whether the test checks something else, and the reason)
 CASES = {
     "loop": ("for r in load():\n    assert r['name']", (False, "the loop in line 2 has nothing to go through")),
@@ -29,11 +29,12 @@ CASES = {
     "inside": ("def cli():\n    assert load() == 1\nprint(cli)", (False, "cli() is never called")),
     "no_tool": ("try:\n    open('nope')\nexcept OSError:\n    pass\nelse:\n    assert load() == 1", (False, "the block of line 2 is left before it")),
     "partly": ("rows = load()\nassert rows == []\nfor r in rows:\n    assert r", (True, "the loop in line 4 has nothing to go through")),
-    "helped": ("check_rows([1])\nfor r in load():\n    assert r", (True, "the loop in line 3 has nothing to go through")),
+    "helped": ("see([1])\nfor r in load():\n    assert r", (True, "the loop in line 3 has nothing to go through")),
     # nothing to say
     "good": ("assert (\n    len(load())\n    == 0\n), 'x'\nassert all(x for x in [1])", None),
+    "all_once": ("for rows in ([1], []):\n    assert all(rows)", None),
     "no_such": ("assert not any(r < 0 for r in load())", None),
-    "machine": ("if sys.platform == 'nope':\n    assert load() == 1\nassert load() == []", None),
+    "machine": ("if sys.platform.startswith('nope'):\n    assert load() == 1\nassert load() == []", None),
     "flag": ("if NEW:\n    assert load() == 1\nassert load() == []", None),
     "optional": ("try:\n    import nope_nope\nexcept ImportError:\n    return\nassert nope_nope.x", None),
     "other_side": ("rows = load()\nif rows:\n    assert rows[0]\nelse:\n    assert rows == []", None),
@@ -84,7 +85,7 @@ class Idle(unittest.TestCase):
                 self.assertEqual((row["line"], row["checked"], [x["why"] for x in row["idle"]]), (start, checked, [reason]), name)
 
     def test_cases_of_one_test_count_together(self):
-        text = HEAD + ("@pytest.mark.parametrize('n', [0, 1])\ndef test_n(n):\n    if n:\n        assert n == 1\n\n\n"
+        text = HEAD + ("@pytest.mark.parametrize('n', [1, 0])\ndef test_n(n):\n    if n:\n        assert n == 1\n\n\n"
                        "@pytest.mark.parametrize('n', [0, 2])\ndef test_never(n):\n    if n == 1:\n        assert n\n\n\n"
                        "class T(unittest.TestCase):\n    def test_pairs(self):\n        for a, b in zip(load(), [1]):\n            self.assertEqual(a, b)\n")
         code, out, _ = self.idle(text)
