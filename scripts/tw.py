@@ -273,7 +273,7 @@ def parse_json(path):
             # it did not load, or a hook outside the tests failed: red under the name of the file, as Node writes it
             file = str(suite.get("name"))
             base = re.split(r"[\\/]", file)[-1]
-            why = " ".join(re.sub(r"\x1b\[[\d;]*m|●", " ", suite.get("message") or "").split())
+            why = " ".join(re.sub(r"\x1b\[[\d;]*m|\u25cf", " ", suite.get("message") or "").split())
             tests.append({"name": base, "title": base, "file": file, "status": "failed", "time": 0.0, "message": f"{file}: {why}"})
         for a in suite.get("assertionResults", []):
             st = a.get("status", "")

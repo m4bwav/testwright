@@ -80,20 +80,25 @@ def _suited(before, after):
             for tests in (before, after)]
 
 
+def _stands(t):
+    """Does this entry stand for a file or a hook instead of a test? A file that does not load is one red entry with
+    the file's name (Node writes it, tw.py adds it for Jest and Vitest). Mocha lists a hook, and only when it fails."""
+    title = _parts(t.get("title") or "")
+    return bool(t["where"]) and (HOOK.search(str(t.get("title"))) or title and title == _parts(t["file"])[-len(title):])
+
+
 def _spoken_for(before, after):
-    """`after`, and the names of files whose tests the earlier report did not know. A file that does not load is one
-    red entry with the file's name (Node writes it, tw.py adds it for Jest and Vitest), and so is a Mocha hook. A repair
-    takes that entry away. It is not GONE when tests of its file are there: they ran in its place, or were skipped."""
-    names, here = {t["name"] for t in after}, defaultdict(set)
-    for t in after:
-        here[t["where"]].add(t["status"])
-    out, blind = list(after), []
+    """`after`, and the entries that hid tests the earlier report does not name. A repair takes the entry of a file or
+    a hook away. That is not GONE when tests of its file (and `describe`) are there: they ran in its place, or not."""
+    names, out, blind = {t["name"] for t in after}, list(after), []
     for t in before:
-        title = _parts(t.get("title") or "")
-        file = title and title == _parts(t.get("file") or "")[-len(title):]
-        if t["where"] in here and t["where"] and t["name"] not in names and (file or HOOK.search(str(t.get("title")))):
-            out.append({**t, "status": "passed" if here[t["where"]] & (RAN | RED) else "skipped"})
-            if t["status"] == "failed" and not any(x is not t and x["where"] == t["where"] for x in before):
+        if t["name"] in names or not _stands(t):
+            continue
+        hook = HOOK.search(t["name"])
+        states = {x["status"] for x in after if x["where"] == t["where"] and x["name"].startswith(t["name"][:hook.start()] if hook else "")}
+        if states:
+            out.append({**t, "status": "passed" if states & RAN else "skipped"})
+            if t["status"] == "failed" and (hook or not any(x is not t and x["where"] == t["where"] for x in before)):
                 blind.append(t["name"])
     return out, blind
 
@@ -133,10 +138,11 @@ def compare(before, after, roots=None):
     if not old:
         raise ValueError("the earlier report holds no tests: nothing to compare with")
     twins = _namesakes(before, after, old, new)
-    if new and not twins and not shared:
+    died = {t["where"] for t in after if _stands(t)} & {t["where"] for t in before}  # the one file no longer loads
+    if new and not twins and not shared and not died and not old.keys() & new.keys():
         raise ValueError("the two reports share no test name: use the same runner and report format for both")
     rep = {"new_failures": [], "gone": [], "not_run": [], "still_failing": [], "fixed": [],
-           "unsure": [{"name": n, "why": "loads again, but the earlier report does not say which tests it held"} for n in blind]}
+           "unsure": [{"name": n, "why": "repaired, but the earlier report does not say which tests it held back"} for n in blind]}
     for name, was in sorted(old.items()):
         now = new.get(name, Counter())
         gone = max(0, sum(was.values()) - sum(now.values()))
@@ -149,19 +155,22 @@ def compare(before, after, roots=None):
         stopped = ran[0] - ran[1] - gone
         if stopped > 0:
             rep["not_run"].append({"name": name, "was": state, "count": stopped})
-        worse = now["failed"] - was["failed"]
+        worse, why = now["failed"] - was["failed"], ""
         if worse > 0:
             rep["new_failures"].append(name)
         elif now["failed"]:
             rep["still_failing"].append(name)
             if was["failed"] < sum(was.values()) or sum(now.values()) > sum(was.values()):
-                rep["unsure"].append({"name": name, "why": f"{was['failed']} of {sum(was.values())} with this name failed before, "
-                                      f"{now['failed']} of {sum(now.values())} now; the reports do not say whether it is the same one"})
+                why = (f"{was['failed']} of {sum(was.values())} with this name failed before, {now['failed']} of "
+                       f"{sum(now.values())} now; the reports do not say whether it is the same one")
         elif was["failed"] and now["passed"] and not gone and stopped <= 0:
             rep["fixed"].append(name)
-        if was["failed"] and sum(now.values()) and stable and not homes[0][name] & homes[1][name]:
-            rep["unsure"].append({"name": name, "why": f"its suite was {min(homes[0][name])!r} and is {min(homes[1][name])!r} now: "
-                                  "the same test, or another one in its place?"})
+        apart = now and not homes[0][name] & homes[1][name] and (stable or sum(was.values()) > 1)
+        if was["failed"] and worse <= 0 and apart and not why:
+            why = (f"in suite {' and '.join(sorted(homes[0][name]))} before, in {' and '.join(sorted(homes[1][name]))} now: "
+                   "the same test, or another one in its place?")
+        if why:
+            rep["unsure"].append({"name": name, "why": why})
     came = new.keys() - old.keys()
     rep["new_failures"] += sorted(n for n in came if new[n]["failed"])
     rep["added"] = len(came)

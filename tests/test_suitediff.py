@@ -212,6 +212,8 @@ class Cli(unittest.TestCase):
             got, out = self.judge(self.jest(**before), self.jest(**after))
             self.assertEqual(got, code, (before, after, out))
             self.assertIn(line, out)
+        for before, after, code in (("!", "t+", 0), ("t+", "!", 1)):  # the only file there is
+            self.assertEqual(self.judge(self.jest(a=before), self.jest(a=after))[0], code)
         got, out = self.judge(self.jest(a="t- u+"), self.jest(a="t- u+"))  # a red test makes its suite red too: one failure, not two
         self.assertEqual((got, "0 new failures, 0 gone, 0 no longer run, 1 still failing" in out), (0, True))
 
@@ -238,7 +240,7 @@ class Cli(unittest.TestCase):
         for before, after, code, line in (
                 (("a-0101:t+ u-",), ("a-0102:t+ u-",), 0, "1 still failing"),
                 (("a-0101:t+ u+", "b-0101:t+"), ("a-0102:t+ u+", "b-0102:t+"), 0, "0 new failures, 0 gone"),
-                (("a-0101:t-", "b-0101:t+"), ("a-0102:t+", "b-0102:t+"), 0, "1 fixed"),
+                (("a-0101:t-", "b-0101:t+"), ("b-0102:t+", "d-0102:t+"), 0, "UNSURE c.t: in suite a-0101 and b-0101 before, in b-0102 and d-0102 now"),
                 (("a-0101:t-", "b-0101:t+"), ("a-0102:t+", "b-0102:t-"), 0, "UNSURE c.t: "),  # it cannot know, and says so
                 (("a-0101:t+", "b-0101:t+"), ("a-0102:t+", "b-0102:t-"), 1, "NEW FAILURE c.t")):
             got, out = self.judge(self.suites(*before), self.suites(*after), ".xml")
@@ -281,6 +283,9 @@ class Cli(unittest.TestCase):
                                                  ("u+", "t+ u+", (1, 0), 0, "1 fixed")):  # a hook is listed only when it fails
             got, out = self.judge(self.mocha(before, hooks[0]), self.mocha(after, hooks[1]))
             self.assertEqual((got, line in out), (code, True), out)
+        before, after = self.mocha("u+", True), self.mocha("u+")
+        before["passes"][0]["fullTitle"] = after["passes"][0]["fullTitle"] = "user u"
+        self.assertEqual(self.judge(before, after)[0], 1)  # the `describe` of the hook went away with its tests
 
     def test_json_of_another_kind_is_not_a_green_run(self):
         p = Path(self.tmp.name) / "other.json"
