@@ -72,7 +72,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
     """The first commit from which `cmd` fails like it does at `bad`, as a dict"""
     tmp = Path(tempfile.mkdtemp(prefix="bisect-")).resolve()
     git, must = shrink.plumbing(tmp)
-    tree, kept, top, tried, said, code = tmp / "tree", tmp / "kept", None, {}, {}, None
+    tree, kept, top, tried, said, told, code = tmp / "tree", tmp / "kept", None, {}, {}, set(), None
     repo = Path(repo).resolve()
 
     def ask(*a):
@@ -84,34 +84,24 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
             raise ValueError("git knows no version %s" % ref)
         return out.decode().strip()
 
-    def no_links(commit):
-        """On Windows git goes through a junction. Where it tracks a folder, now or in `commit`, it would write and delete in the real one."""
-        for line in must(tree, "ls-tree", "-r", "-d", "-z", "HEAD").split(b"\0") + must(tree, "ls-tree", "-r", "-d", "-z", commit).split(b"\0"):
-            if line.startswith(b"040000"):      # a folder and no submodule; parents come first
-                path = tree / line.split(b"\t", 1)[1].decode("utf-8", "replace")
-                try:
-                    shrink.unlinked(path, os.lstat(path))
-                except (FileNotFoundError, NotADirectoryError):
-                    pass
-                except OSError as e:
-                    raise ValueError("cannot take out the link %s, and git would write through it: %s" % (path, e.strerror))
-
     def attempt(commit, limit):
         nonlocal code
-        if os.name == "nt":
-            no_links(commit)
+        links, back = shrink.aside(tree)
         must(tree, "checkout", "-q", "-f", "--detach", commit)
         git(tree, "clean", "-f", "-f", "-d", "-q")
         if not where.is_dir():
+            back()
             return "there is no folder %s" % where.name, None
         for path in bring:
             if (tree / path).is_dir():      # nothing of the old tests stays
                 shutil.rmtree(tree / path, ignore_errors=True)
         shutil.copytree(kept, tree, dirs_exist_ok=True)
+        back()
         if setup:
             out, code = shrink.run(setup, where, timeout, env)
             if code != 0:
                 return "the setup command failed: " + out, None
+        shrink.without(tree, links, told)
         out, code = shrink.run(cmd, where, limit, env)
         for path in (where.as_uri(), str(where), where.as_posix()):         # Node.js prints file:///...
             out = out.replace(path + os.sep, "").replace(path + "/", "")
