@@ -26,6 +26,7 @@ Wall times of real programs on a desktop that other work kept busy: 150 runs of 
 - The paper stops only when the noise is small enough. Here a run also stops when the change is clearly beyond or below the threshold; on the noisiest set that found 80% instead of 56% of the 20% slowdowns, at 8% instead of 6% false alarms.
 - Made noise with a known spread of 9%: 5.9% false alarms, 77% caught at +10%. The first look comes at six runs, because at five it was 6.4%.
 - Two unchanged commands of this repository, `--base HEAD`: "ok" after 17 runs of each, +1.6% and +2.0%.
+- Each side runs in its own checkout, so a command that reads the repository gets other input there. `plan` against 0.5.0 came out 10 to 19% slower in 6 of 7 tries: the new checkout has more files to rank. With one folder outside as input for both it was "ok" 4 times out of 4.
 - Left out: the correction for runs that resemble the run before (pairs do that job), and the wait until the noise estimate is flat, which is meant for warming up inside one process.
 
 ## `badmodel`: what the program takes for a yes
