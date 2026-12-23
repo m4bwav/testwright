@@ -22,7 +22,7 @@ CASES = {
     "loop": ("for r in load():\n    assert r['name']", (False, "the loop in line 2 has nothing to go through")),
     "if": ("rows = load()\nif rows:\n    assert rows[0] == 1", (False, "`rows` in line 3 is never true")),
     "else": ("rows = load()\nif not rows:\n    rows = 1\nelse:\n    assert rows[0] == 1", (False, "`not rows` in line 3 is always true")),
-    "all": ("assert all(r > 0 for r in load())", (False, "all() had nothing to go through")),
+    "all": ("assert all(r > 0 for r in load())", (False, "all() has nothing to go through")),
     "except": ("try:\n    int('3')\nexcept ValueError as e:\n    assert 'x' in str(e)", (False, "no exception comes to line 4")),
     "after": ("with pytest.raises(ValueError):\n    int('x')\n    assert load() is None", (True, "an earlier line leaves the block")),
     "return": ("return\nassert load() is None", (False, "an earlier line leaves the block")),

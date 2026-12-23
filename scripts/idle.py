@@ -1,10 +1,10 @@
-# harvestwright: ishandutta2007-awesome-eda https://github.com/ishandutta2007/Awesome-EDA tier - 2026-12-23 (SymbiYosys note 120, precondition covers)
+# harvestwright: ishandutta2007-awesome-eda https://github.com/ishandutta2007/Awesome-EDA tier - 2026-12-23 (SymbiYosys, YosysHQ note 120)
 """Assertions that never ran in tests that pass (pytest). Standard library only.
 
 A hardware prover that finds `a implies b` true also asks whether `a` ever happened: if not, the proof says nothing.
-A test has the same hole. An assertion in a loop over an empty list, under a condition that is never true, or in an
-`except` without an exception is skipped, and the test is green. So every test runs once with its lines recorded
-(the recorder of suspect.py), and the assertions of a passing test are held against the lines that ran.
+A test has the same hole. An assertion in a loop over an empty list, under a condition that is never true or behind an
+early `return` is skipped, and the test is green. So every test runs once with its lines recorded (the recorder of
+suspect.py), and the assertions of a passing test are held against the lines that ran.
 
 `all(...)` over nothing is true as well, on a line that does run. For that this file is a second pytest plugin: it
 notes which `all` calls of a test ever saw an item. Not so `not any(...)`: "no such warning" is right about no warnings.
@@ -17,11 +17,11 @@ import sys
 import warnings
 from pathlib import Path
 
-NAME = "testwright_idle"
 CHECK = re.compile(r"^_*(assert|check|verify|expect|validate)|^(raises|warns|deprecated_call)$", re.I)
-SURE = re.compile(r"^_*assert|^(raises|warns|deprecated_call)$", re.I)
-# A condition about the machine or the version: the other side of it runs elsewhere.
-PLACE = re.compile(r"\bsys\.|\bos\.name|platform|version|environ|implementation|\bPY|WIN|LINUX|MAC|DARWIN|HAS_|HAVE_|\bhas_|\bis_(win|mac|linux|py)|importorskip|\bCI\b|__debug__", 0)
+SURE = re.compile(r"^_*assert|^(raises|warns|deprecated_call)$", re.I)      # only these are reported, the others count when they ran
+# A condition about the machine, the version or what is installed: the other side of it runs elsewhere.
+PLACE = re.compile(r"\bsys\.|\bos\.name|platform|version|environ|implementation|\bPY|WIN|LINUX|MAC|DARWIN|HA[SV]E?_|\bCI\b|\bwhich\(|find_spec|installed|available")
+ABSENT = re.compile("ImportError|ModuleNotFound")
 
 
 # ---------- in the process of pytest ----------
@@ -34,16 +34,16 @@ def pytest_configure(config):
 
     def seen(iterable, /):
         caller = sys._getframe(1)
-        spot = caller.f_code.co_filename, caller.f_lineno
-        if "test" not in spot[0]:
+        if "test" not in caller.f_code.co_filename:
             return real(iterable)
         items, some, answer = iter(iterable), False, True
         for first in items:
             some, answer = True, bool(first) and real(items)
             break
-        if spot + (some,) not in spots:
-            spots.add(spot + (some,))
-            log.write(json.dumps(spot + (some,)) + "\n")
+        spot = caller.f_code.co_filename, caller.f_lineno, some
+        if spot not in spots:
+            spots.add(spot)
+            log.write(json.dumps(spot) + "\n")
             log.flush()
         return answer
     seen.__name__ = seen.__qualname__ = "all"
@@ -51,190 +51,146 @@ def pytest_configure(config):
 
 
 # ---------- in the process of tw.py ----------
-def called(node):
-    f = node.func if isinstance(node, ast.Call) else None
-    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+def empties(folder, root):
+    """{(file, line)} of the `all` calls that never saw an item"""
+    seen, base = {}, os.path.realpath(root) + os.sep
+    for log in Path(folder).glob("empty-*.txt"):
+        for f, n, some in map(json.loads, log.read_text(encoding="utf-8").splitlines()):
+            spot = os.path.realpath(f)[len(base):].replace(os.sep, "/"), n
+            seen[spot] = seen.get(spot, False) or some
+    return {spot for spot, some in seen.items() if not some}
 
 
 def check(node):
-    """(first line, last line, sure) when this statement checks something. `assert False` and `fail()` are there to stay idle."""
+    """(its lines, whether it surely is an assertion) of a statement that checks something. `assert False` is there to stay idle."""
+    def name(call):
+        f = getattr(call.value if isinstance(call, ast.Await) else call, "func", None)
+        return getattr(f, "attr", getattr(f, "id", ""))
     if isinstance(node, ast.Assert):
-        t = node.test
-        never = isinstance(t, ast.Constant) and not t.value or isinstance(t, ast.UnaryOp) and isinstance(t.operand, ast.Constant)
-        return None if never else (node.lineno, node.end_lineno, True)
+        return None if isinstance(node.test, ast.Constant) and not node.test.value else (range(node.lineno, node.end_lineno + 1), True)
     if isinstance(node, (ast.With, ast.AsyncWith)):
-        if any(SURE.search(called(i.context_expr)) for i in node.items):
-            return node.lineno, max(i.context_expr.end_lineno for i in node.items), True
-    if isinstance(node, (ast.Expr, ast.Assign, ast.Return)):
-        value = node.value.value if isinstance(node.value, ast.Await) else node.value
-        if CHECK.search(called(value)):
-            return node.lineno, node.end_lineno, bool(SURE.search(called(value)))
-    return None
+        calls, last = [i.context_expr for i in node.items], node.items[-1].context_expr.end_lineno
+    elif isinstance(node, (ast.Expr, ast.Assign, ast.Return)):
+        calls, last = [node.value], node.end_lineno
+    else:
+        return None
+    sure = any(SURE.search(name(c)) for c in calls)
+    return (range(node.lineno, last + 1), sure) if sure or any(CHECK.search(name(c)) for c in calls) else None
 
 
-def names(function):
-    a = function.args
-    return {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x} | {
-        n.id for n in ast.walk(function) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-
-
-def tests(path):
-    """[{name, line, first, last, checks: [(first, last, sure, [nodes from the function down to it])]}] for every function"""
+def functions(path):
+    """[{name, line, body: its lines, local: names it sets, checks: [(lines, sure, nodes from the function down to it)]}]"""
     out = []
 
-    def walk(node, name, parents, home):
+    def walk(node, name, way):
         for n in ast.iter_child_nodes(node):
-            here = home
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not home:
-                here = {"name": name + n.name, "line": n.lineno, "first": n.body[0].lineno, "last": n.end_lineno, "checks": [], "local": names(n)}
-                out.append(here)
-                walk(n, name, [n], here)
-                continue
-            got = home and check(n)
-            if got:
-                home["checks"].append(got + (parents + [n],))
-            walk(n, name + n.name + "." if isinstance(n, ast.ClassDef) and not home else name, parents + [n] if home else [], here)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not way:
+                out.append({"name": name + n.name, "line": n.lineno, "body": range(n.body[0].lineno, n.end_lineno + 1), "checks": [],
+                            "local": {x.arg if isinstance(x, ast.arg) else x.id for x in ast.walk(n)
+                                      if isinstance(x, ast.arg) or isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}})
+            elif way and check(n):
+                out[-1]["checks"].append(check(n) + (way + [n],))
+            inside = way or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            walk(n, name + n.name + "." if isinstance(n, ast.ClassDef) and not way else name, way + [n] if inside else [])
     try:
-        with warnings.catch_warnings():
+        with warnings.catch_warnings():     # an old escape in somebody's string is not our business
             warnings.simplefilter("ignore")
-            walk(ast.parse(Path(path).read_bytes()), "", [], None)
+            walk(ast.parse(Path(path).read_bytes()), "", [])
     except (OSError, SyntaxError, ValueError):
         pass
     return out
 
 
-def ran(nodes, lines):
-    return any(n in lines for x in nodes for n in range(x.lineno, x.end_lineno + 1))
-
-
-def elsewhere(up, lines):
-    """A condition that is about the machine, the version or an optional package: another run takes the other side"""
-    if isinstance(up, ast.Try):
-        return any(re.search("ImportError|ModuleNotFound", ast.dump(h.type)) for h in up.handlers if h.type)
-    if not isinstance(up, ast.If):
-        return False
-    names = [n for n in ast.walk(up.test) if isinstance(n, ast.Name)]
-    flags = names and not any(isinstance(n, ast.Call) for n in ast.walk(up.test)) and all(n.id not in lines.local for n in names)
-    return bool(flags or PLACE.search(ast.unparse(up.test)))
-
-
-class Ran(set):
-    """The lines that ran, and the names that the function of the test sets itself"""
-    local = frozenset()
-
-
-def why(path, lines):
-    """What kept the last node of the path from running: the outermost block on the way in that did not run.
+def why(way, lines, local):
+    """What kept the last node of the way from running: the outermost block on it that did not run.
     None when that is no fault: it depends on the machine, or another branch does check something."""
+    def ran(*nodes):
+        return any(n in lines for x in nodes for n in range(x.lineno, x.end_lineno + 1))
+
     def checks(nodes):
-        return any(check(n) and ran([n], lines) for x in nodes for n in ast.walk(x))
-    for up, node in zip(path, path[1:]):
+        return any(check(n) and ran(n) for x in nodes for n in ast.walk(x))
+
+    def elsewhere(x):
+        if isinstance(x, ast.Try):
+            return any(h.type and ABSENT.search(ast.dump(h.type)) for h in x.handlers)
+        names = [n for n in ast.walk(x.test) if isinstance(n, (ast.Name, ast.Call))] if isinstance(x, ast.If) else []
+        flag = names and not any(isinstance(n, ast.Call) or n.id in local for n in names)       # set outside the test
+        return flag or isinstance(x, ast.If) and PLACE.search(ast.unparse(x.test))
+    for up, node in zip(way, way[1:]):
         field, block = next((f, v) for f, v in ast.iter_fields(up) if isinstance(v, list) and node in v)
-        if field in ("handlers", "cases"):
+        if field in ("handlers", "cases") or ran(node):
             continue
-        if elsewhere(up, lines) and not ran([node], lines):
+        if elsewhere(up):
             return None
-        if ran(block, lines):
-            if ran([node], lines):
-                continue
-            before = [x for x in block[:block.index(node)] if elsewhere(x, lines) or isinstance(x, ast.If) and checks(x.body + x.orelse)]
-            if before or isinstance(up, ast.Try) and checks(up.handlers):
-                return None
-            return "an earlier line leaves the block"
-        if isinstance(up, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return "%s() is never called" % up.name
-        if isinstance(up, (ast.For, ast.AsyncFor, ast.While)):
-            return "the loop in line %d has nothing to go through" % up.lineno if field == "body" else None
+        if ran(*block):
+            before = [x for x in block[:block.index(node)] if elsewhere(x) or isinstance(x, ast.If) and checks([x])]
+            return None if before or isinstance(up, ast.Try) and checks(up.handlers) else "an earlier line leaves the block"
+        if isinstance(up, ast.If):
+            text = " ".join(ast.unparse(up.test).split())[:60]
+            return None if checks([up]) else "`%s` in line %d is %s true" % (text, up.lineno, "never" if field == "body" else "always")
         if isinstance(up, ast.ExceptHandler):
             return "no exception comes to line %d" % up.lineno
-        if isinstance(up, ast.If):
-            if checks(up.orelse if field == "body" else up.body):
-                return None
-            return "`%s` in line %d is %s true" % (" ".join(ast.unparse(up.test).split())[:60], up.lineno, "never" if field == "body" else "always")
-        return "line %d does not get there" % up.lineno
+        if isinstance(up, (ast.For, ast.AsyncFor, ast.While)):
+            return "the loop in line %d has nothing to go through" % up.lineno if field == "body" else None
+        return "%s() is never called" % up.name if hasattr(up, "name") else "line %d does not get there" % up.lineno
     return None
 
 
 def find(root, found, empty):
-    """[{file, line, test, cases, idle: [{line, code, why}], checked}] of the tests that pass"""
+    """[{file, line, test, checked: whether it checks anything, idle: [{line, code, why}]}] of the tests that pass"""
     import tw
     files, rows = {}, {}
-    for test, d in found.items():
-        by = {}
-        for f, n in map(tuple, d["lines"]):
+    for name, test in found.items():
+        by, mine, helped = {}, [], False
+        for f, n in test["lines"]:
             by.setdefault(f, set()).add(n)
-        short = re.sub(r"\[.*", "", test, flags=re.S).rpartition("::")[2]
-        others = False
         for f, lines in by.items():
-            if not (tw.TEST_FILE.match(f.rsplit("/", 1)[-1]) or re.search(r"(^|/)(tests?|testing)/|(^|/)conftest\.py$", f)):
-                continue
-            files.setdefault(f, tests(Path(root) / f))
-            for t in files[f]:
-                if not any(t["first"] <= n <= t["last"] for n in lines):
-                    continue
-                if t["name"].rpartition(".")[2] == short:
-                    row = rows.setdefault((f, t["line"]), {"file": f, "test": t, "lines": Ran(), "cases": 0, "passed": 0, "helped": False})
-                    row["lines"].update(lines)
-                    row["lines"].local = t["local"]
-                    row["cases"] += 1
-                    row["passed"] += d["outcome"] == "passed"
-                    d.setdefault("rows", []).append(row)
-                elif any(set(range(a, b + 1)) & lines for a, b, _, _ in t["checks"]):
-                    others = True
-        for row in d.get("rows", []):
-            row["helped"] |= others
+            if tw.TEST_FILE.match(f.rsplit("/", 1)[-1]) or re.search(r"(^|/)(tests?|testing)/|(^|/)conftest\.py$", f):
+                files[f] = files.get(f) or functions(Path(root) / f)
+                for t in files[f]:
+                    if lines.intersection(t["body"]) and t["name"].rpartition(".")[2] == re.sub(r"(?s)\[.*", "", name).rpartition("::")[2]:
+                        mine.append(rows.setdefault((f, t["line"]), {"test": t, "lines": set(), "passed": False, "helped": False}))
+                        mine[-1]["lines"] |= lines
+                    elif any(lines.intersection(c[0]) for c in t["checks"]):
+                        helped = True
+        for row in mine:        # all cases of a test together: one of them may well skip an assertion
+            row["passed"] |= test["outcome"] == "passed"
+            row["helped"] |= helped
     out = []
     for (f, line), row in sorted(rows.items()):
-        source, checks, lines = (Path(root) / f).read_text(encoding="utf-8", errors="replace").splitlines(), row["test"]["checks"], row["lines"]
-        idle, some = [], row["helped"]
-        for a, b, sure, path in checks:
-            if set(range(a, b + 1)) & lines:
-                hollow = [n for n in range(a, b + 1) if empty.get((f, n)) == {False}]
-                if hollow:
-                    idle.append({"line": a, "code": source[a - 1].strip()[:100], "why": "all() had nothing to go through"})
-                else:
-                    some = True
-            elif sure:
-                reason = why(path, lines)
-                if reason:
-                    idle.append({"line": a, "code": source[a - 1].strip()[:100], "why": reason})
+        code, idle, checked = (Path(root) / f).read_text(encoding="utf-8", errors="replace").splitlines(), [], row["helped"]
+        for at, sure, way in row["test"]["checks"]:
+            hollow = any((f, n) in empty for n in at)
+            if row["lines"].intersection(at) and not hollow:
+                checked = True
+                continue
+            reason = "all() has nothing to go through" if hollow else sure and why(way, row["lines"], row["test"]["local"])
+            if reason:
+                idle.append({"line": at[0], "code": code[at[0] - 1].strip()[:100], "why": reason})
         if row["passed"] and idle:
-            out.append({"file": f, "line": line, "test": row["test"]["name"], "cases": row["cases"], "checked": some, "idle": idle})
+            out.append({"file": f, "line": line, "test": row["test"]["name"], "checked": checked, "idle": idle})
     return sorted(out, key=lambda r: r["checked"])
-
-
-def empties(folder, root):
-    out, base = {}, os.path.realpath(root) + os.sep
-    for log in Path(folder).glob("empty-*.txt"):
-        for line in log.read_text(encoding="utf-8").splitlines():
-            f, n, some = json.loads(line)
-            f = os.path.realpath(f)
-            if os.path.normcase(f).startswith(os.path.normcase(base)):
-                out.setdefault((f[len(base):].replace(os.sep, "/"), n), set()).add(some)
-    return out
 
 
 def main(a):
     import suspect
-    root = Path(a.dir).resolve()
-    empty = {}
+    root, empty = Path(a.dir).resolve(), set()
     found, left, _, said, code, _ = suspect.record(a.test_cmd, root, a.timeout, [__file__], lambda d: empty.update(empties(d, root)))
-    done = {t: d for t, d in found.items() if t not in left}
-    passed = sum(d["outcome"] == "passed" for d in done.values())
+    found = {t: d for t, d in found.items() if t not in left}
+    passed = sum(d["outcome"] == "passed" for d in found.values())
     if not passed:
         print("idle: %s\n%s" % ("no test passed" if found else suspect.nothing(said), said.strip()[-600:]), file=sys.stderr)
         return 2
-    rows = find(root, done, empty)
+    rows = find(root, found, empty)
     note = "stopped after %g s (--timeout): the tests after that are missing here" % a.timeout if code == "timeout" else ""
     if a.json:
         print(json.dumps(dict({"passing": passed, "tests": rows}, **{"note": note} if note else {}), indent=2))
         return 1 if rows else 0
-    if note:
-        print(note)
     for r in rows:
         print("%s:%d  %s  %s" % (r["file"], r["line"], r["test"], "some assertions never ran" if r["checked"] else "CHECKS NOTHING"))
         for x in r["idle"]:
             print("    line %d: %s  (%s)" % (x["line"], x["code"], x["why"]))
-    print("%d passing tests; %d test functions check nothing although they hold an assertion, %d more hold one that never ran"
-          % (passed, sum(not r["checked"] for r in rows), sum(r["checked"] for r in rows)))
+    bare = sum(not r["checked"] for r in rows)
+    print("%d passing tests; %d test functions check nothing although they hold an assertion, %d more hold one that never ran%s"
+          % (passed, bare, len(rows) - bare, "\n" + note if note else ""))
     return 1 if rows else 0
