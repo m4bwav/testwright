@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-14 · 2026-12-23 · A red test proves something only when it is red for the right reason
+- Summary: the agent rules in n8n's repository ask for the failing run of a test before the fix, and count it only when it shows the reported bug: an import error, a typo or a broken fixture is no failure. `oldfail` did not look at the reason, and the command in SKILL.md made it worse: it names the test file, so that file was put back too. A new test was gone in the old run, and "file not found" counted as PROVEN, also for `assert True`. A check added to an old test file was gone as well, and a good test came out as NOT PROVEN. Tried on fix commits of sqlparse, click and python-tabulate: the command SKILL.md shows said PROVEN for 5 of the 98 whose test fails without the fix, and says it for 95 now. Held out (attrs, tomlkit, mistune, pyjwt): 10 of 72 before, 67 now. Tests that pass on the old code too (35 commits in all) stay NOT PROVEN. The eight that are left stop at a name that the fix brought in.
+- Track: practice
+- Sources: https://github.com/n8n-io/n8n (rules for unit tests and for its fault harness; Sustainable Use License, so only the idea was used)
+- Magnitude: major
+- Applied: `tw.py oldfail`, `scripts/oldwhy.py`, SKILL.md section 2
+
 ### R-20261222-10 · 2026-12-22 · Stop When It Matters: benchmarks that run until the noise allows an answer
 - Summary: ASE 2026, on 1,702 Java microbenchmarks. A benchmark stops as soon as the smallest slowdown that its spread can show is smaller than the one that matters, and gives up when that would take more runs than allowed. That took 86 to 93% less time than fixed run counts with as many slowdowns found (98 against 99%) and fewer false alarms (12 against 32%). Here the unit is a whole program instead of a loop inside the JVM, and the enemy is other work on the computer: old and new run in pairs, the extremes are cut, and a run also stops when the change is clearly on one side. The paper is CC BY-NC-ND, so only the idea was used. Not built: its test for warm-up inside one process.
 - Track: practice

@@ -524,7 +524,7 @@ class OldFail(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self._repo(d)
             code, out = run("oldfail", "lib.py", "t.py", "--cmd", f'"{sys.executable}" t.py', "--dir", d)
-            self.assertEqual(code, 0, out)  # old run: t.py missing -> exit != 0
+            self.assertEqual(code, 0, out)  # t.py stays, so the old run fails at its assert
             self.assertTrue(Path(d, "t.py").exists())
 
 
