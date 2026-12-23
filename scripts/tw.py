@@ -240,7 +240,7 @@ def parse_xml(path):
         while up in above:  # mocha-junit-reporter and others name the file on the enclosing testsuite
             up = above[up]
             file = file or up.get("file")
-            suite.insert(0, up.get("name") or "")
+            suite.insert(0, up.get("name") if _local(up.tag) == "testsuite" else "")
         # GoogleTest and CTest mark a disabled test here and nowhere else
         status, msg = "skipped" if el.get("status") in ("notrun", "disabled") else "passed", ""
         for child in el:
@@ -271,7 +271,7 @@ def parse_json(path):
     for suite in data["testResults"]:
         if suite.get("status") == "failed" and all(a.get("status") != "failed" for a in suite.get("assertionResults", [])):
             # it did not load, or a hook outside the tests failed: red under the name of the file, as Node writes it
-            file = str(suite.get("name"))
+            file = str(suite.get("name") or "a test file")
             base = re.split(r"[\\/]", file)[-1]
             why = " ".join(re.sub(r"\x1b\[[\d;]*m|\u25cf", " ", suite.get("message") or "").split())
             tests.append({"name": base, "title": base, "file": file, "status": "failed", "time": 0.0, "message": f"{file}: {why}"})

@@ -214,6 +214,11 @@ class Cli(unittest.TestCase):
             self.assertIn(line, out)
         for before, after, code in (("!", "t+", 0), ("t+", "!", 1)):  # the only file there is
             self.assertEqual(self.judge(self.jest(a=before), self.jest(a=after))[0], code)
+        new = json.loads(json.dumps(self.jest(a="t+", b="u+")).replace("/w/", "C:\\\\ci\\\\"))  # another checkout
+        for name, spec, roots in (("old.json", self.jest(a="t+", b="!"), ()), ("new.json", new, ("--roots", "/w", "C:\\ci"))):
+            (Path(self.tmp.name) / name).write_text(json.dumps(spec), encoding="utf-8")
+        code, out, _ = self.run_tw("parse", str(Path(self.tmp.name) / "new.json"), "--before", str(Path(self.tmp.name) / "old.json"), *roots)
+        self.assertEqual((code, "1 fixed" in out), (0, True), out)
         got, out = self.judge(self.jest(a="t- u+"), self.jest(a="t- u+"))  # a red test makes its suite red too: one failure, not two
         self.assertEqual((got, "0 new failures, 0 gone, 0 no longer run, 1 still failing" in out), (0, True))
 
