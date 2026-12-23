@@ -60,6 +60,9 @@ Commands:
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not;
                                 a test that has not ended after --timeout seconds is ended and has failed
+  idle --cmd "pytest tests" [--dir D] [--timeout 600] [--json]
+                                assertions that never ran in pytest tests that pass (a loop over nothing, a
+                                condition never true, a function never called); exit 1 when there are any
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0

@@ -38,6 +38,8 @@ CASES = {
     "other_side": ("rows = load()\nif rows:\n    assert rows[0]\nelse:\n    assert rows == []", None),
     "version": ("if sys.version_info > (3,):\n    assert load() == []\n    return\nassert load() == 1", None),
     "must_not": ("try:\n    int('x')\n    assert False\nexcept ValueError:\n    pass", None),
+    "must_not_call": ("try:\n    int('3')\nexcept ValueError:\n    unittest.TestCase().assertTrue(False, 'no')\nassert load() == []", None),
+    "second_try": ("try:\n    assert load() == []\nexcept AssertionError:\n    assert load() == [1]", None),
     "nothing_to_check": ("load()", None),
     "red": ("for r in load():\n    assert r\nraise OSError", None),
 }

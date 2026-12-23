@@ -30,7 +30,7 @@ def pytest_configure(config):
     setup, real = json.loads(os.environ.get("TESTWRIGHT_SUSPECT") or "null"), all
     if not setup:
         return
-    spots, log = set(), open(os.path.join(setup[1], "empty-%d.txt" % os.getpid()), "a", encoding="utf-8")
+    spots, log = set(), os.path.join(setup[1], "empty-%d.txt" % os.getpid())
 
     def seen(iterable, /):
         caller = sys._getframe(1)
@@ -43,8 +43,8 @@ def pytest_configure(config):
         spot = caller.f_code.co_filename, caller.f_lineno, some
         if spot not in spots:
             spots.add(spot)
-            log.write(json.dumps(spot) + "\n")
-            log.flush()
+            with open(log, "a", encoding="utf-8") as f:     # rarely, and left open it would warn in a suite that forbids that
+                f.write(json.dumps(spot) + "\n")
         return answer
     seen.__name__ = seen.__qualname__ = "all"
     builtins.all = seen
@@ -62,7 +62,8 @@ def empties(folder, root):
 
 
 def check(node):
-    """(its lines, whether it surely is an assertion) of a statement that checks something. `assert False` is there to stay idle."""
+    """(its lines, whether it surely is an assertion) of a statement that checks something. `assert False` and
+    `assertTrue(False)` are there to stay idle."""
     def name(call):
         f = getattr(call.value if isinstance(call, ast.Await) else call, "func", None)
         return getattr(f, "attr", getattr(f, "id", ""))
@@ -73,6 +74,8 @@ def check(node):
     elif isinstance(node, (ast.Expr, ast.Assign, ast.Return)):
         calls, last = [node.value], node.end_lineno
     else:
+        return None
+    if any(re.fullmatch("assert_?(true|false)", name(c), re.I) and c.args and isinstance(c.args[0], ast.Constant) for c in calls):
         return None
     sure = any(SURE.search(name(c)) for c in calls)
     return (range(node.lineno, last + 1), sure) if sure or any(CHECK.search(name(c)) for c in calls) else None
@@ -119,6 +122,8 @@ def why(way, lines, local):
     for up, node in zip(way, way[1:]):
         field, block = next((f, v) for f, v in ast.iter_fields(up) if isinstance(v, list) and node in v)
         if field in ("handlers", "cases") or ran(node):
+            if field == "handlers" and not ran(node) and checks(up.body):
+                return None         # try: assert this, except AssertionError: assert that
             continue
         if elsewhere(up):
             return None
