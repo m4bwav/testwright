@@ -1,5 +1,7 @@
 # Changelog
 
+Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
+
 ## Unreleased
 
 - New `tw.py bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD] [--match RE] [--dir D] [--timeout 600] [--json]` (code in `scripts/guilty.py`): the commit that broke a test. It goes back in time in a temporary worktree, takes the tests along as they are now, and needs no version known to pass. A commit counts only when it fails the way the test fails today. Reason: SKILL.md said `git bisect run <test command>`, but a test is mostly written after its bug. Older commits do not have it, "not found" counts as failing, and git blames the first commit after the good version. On 36 real regressions of ten Python packages that was right 3 times and `bisect` 33 times. Twice it said that it is not sure, and once it named an earlier break that had been repaired in between. On 11 regressions of four packages taken afterwards the old line was right 3 times and `bisect` 8 times, with two not sure and one earlier break.
