@@ -7,6 +7,7 @@ Testing for any code in any language or stack, and any kind of test: unit, integ
 The method works anywhere; stack knowledge grows. It already knows C#/.NET, Unity, TypeScript/npm, Python and Roblox Luau. When it meets a stack it has no notes for, it researches the runner and report format and writes a new reference, so the next run starts from there.
 
 - Plans tests by risk: money, saves, deletes, auth, migrations and parsing first, untested files and files with past fixes ranked higher, getters skipped.
+- Takes the expected values from what the code is for, not from its body, so that a bug is not copied into its own test.
 - Runs a suite into one summary: failures, flaky tests (failed, then passed on rerun), slow tests, and coverage of the lines you changed.
 - Judges whether the tests are any good: assertions that can never fail, tests with no assertion, tests that only check mocks, and mutation testing (Stryker.NET, StrykerJS, mutmut, or hand mutants for Unity and Luau).
 - Narrows a failure down: the functions to read first, the smallest input that still fails, the few hunks of a big change that broke the test.
@@ -34,6 +35,7 @@ Ask in plain words: "what should I test in this repo", "run the tests and tell m
 ```
 python scripts/tw.py detect path/to/repo
 python scripts/tw.py plan path/to/repo
+python scripts/tw.py spec src/cart.py::Cart.total
 python scripts/tw.py run path/to/repo --reruns 2
 python scripts/tw.py parse TestResults/*.trx
 python scripts/tw.py parse after.xml --before before.xml

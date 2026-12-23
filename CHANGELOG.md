@@ -2,6 +2,10 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## Unreleased
+
+- New `tw.py spec FILE::NAME... [--callers 12] [--json]` (code in `scripts/spec.py`): signature, documentation, class and callers of a function, and no line of its body. Python and languages with braces. SKILL.md section 1 says to write the expected values from that. Reason: tests that a model writes from code with a bug assert the bug more often than they catch it (arXiv 2607.22883). Tested on 104 real bugs with two local models, the last 54 of them looked at only at the end. With the code in view the tests asserted 19 of 208 bugs, from what `spec` prints 4. They caught about as many either way (15 and 17). The price: 67% instead of 52% of the tests failed on the repaired code as well, so a new test that is red needs a look before anything is changed. On 18,746 functions in 14 languages it printed no line of a body.
+
 ## 0.5.0 (2026-12-22)
 
 - New `tw.py bisect --cmd "pytest tests/test_x.py::test_y" [--good REF] [--bad REF] [--bring PATH...] [--setup CMD] [--match RE] [--dir D] [--timeout 600] [--json]` (code in `scripts/guilty.py`): the commit that broke a test. It goes back in time in a temporary worktree, takes the tests along as they are now, and needs no version known to pass. A commit counts only when it fails the way the test fails today. Reason: SKILL.md said `git bisect run <test command>`, but a test is mostly written after its bug. Older commits do not have it, "not found" counts as failing, and git blames the first commit after the good version. On 36 real regressions of ten Python packages that was right 3 times and `bisect` 33 times. Twice it said that it is not sure, and once it named an earlier break that had been repaired in between. On 11 regressions of four packages taken afterwards the old line was right 3 times and `bisect` 8 times, with two not sure and one earlier break.

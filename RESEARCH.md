@@ -2,13 +2,14 @@
 
 Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-21-research-pass.md](ai-docs/research/2026-11-21-research-pass.md). Related: [CHANGELOG.md](CHANGELOG.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
-## Current understanding (2026-12-21)
+## Current understanding (2026-12-22)
 
 - .NET has two test platforms with different report flags. Which one runs is set by global.json, and a wrong flag means no tests run, not a missing report.
 - Vitest 5 writes its json and junit reports to `.vitest/` unless told otherwise.
 - Jest Roblox is public and runs through Open Cloud; TestEZ is archived.
 - Files that needed fixes before need them again, and a failing test is best compared with the passing ones around it. Both hold on real repositories, with numbers.
 - Coverage shows that lines ran. Mutation testing and assertion checks show whether a test can fail.
+- A test written from code with a bug asserts the bug. The code has to be out of sight until the expected values are written; a description next to it does not help.
 
 ## Open questions
 
@@ -35,6 +36,13 @@ Practice:
 Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
+
+### R-20261222-12 · 2026-12-22 · Buggy code misleads the model that writes its tests
+- Summary: 233 Java bugs (Defects4J), 11 models. From code with a bug 3.8% of the tests assert it and 3.0% catch it; from the repaired code 0.5% and 8.5%. A description next to the code changes little. A description instead of the code, written after two questions (what is wrong here, what is missing), brings 32 fewer asserting tests and 56 more catching ones per model than a plain one. Stronger models are misled more. Held up here on 104 Python bugs with two small models: 19 of 208 asserted with the code in view, 4 without it. But no more bugs were caught (15 and 17), and more tests are simply wrong (67 instead of 52%). What people had already written (names, types, documentation, callers) did as well as a description by a model.
+- Track: practice
+- Sources: https://arxiv.org/abs/2607.22883; measurements in [ai-docs/log/2026-12-22-three-papers-on-testing.md](ai-docs/log/2026-12-22-three-papers-on-testing.md)
+- Magnitude: major
+- Applied: `tw.py spec`, SKILL.md section 1
 
 ### R-20261222-9 · 2026-12-22 · Biscepter: bisect where past bugs were, not in the middle
 - Summary: The paper gives each commit the weight of the past bugs that were found exactly that many commits later, and tries the weighted median instead of the middle. In GCC, Linux and MariaDB half of 8,172 guilty commits lie in the newest 0.7% of the history, and on held-out bugs a search took 12.7 steps instead of 17.1 (replayed from records; nothing was built or run). Repeated here on ten other projects from their "Fixes:" lines: the gain is real when no version that passes is known (10% fewer runs on average, 26% on 38 regressions of Python packages), and a formula without records is as good as the learned weights. From a release known to pass nothing is left of it: the learned weights fall back to halving and the formula costs 13% more. The bigger find came from running real tests: `git bisect run` with a test newer than its bug named a wrong commit in 33 of 36 cases, because old versions do not have the test.

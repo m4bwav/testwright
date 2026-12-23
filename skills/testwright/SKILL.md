@@ -18,8 +18,9 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 1. `TW plan <repo>` ranks source files by risk (money, saves, deletes, auth, migrations, parsing, public API), doubles the score of files with no test and raises files that needed fixes or changed a lot lately (read from git). Read the top ten, not the whole repo.
 2. For each risky unit write the failure you fear in one line ("a save from 1.2 loads with no inventory"), then the smallest test that catches it. Edge cases first: empty, one, many, boundary, bad input, concurrency.
-3. Many config parameters (OS, runner, stack, flags): `TW pairwise model.json` gives a case table covering every value pair, with if/forbid constraints, instead of the full product; keep known risky triples as explicit extra rows.
-4. Skip tests for getters, framework glue and generated code. A coverage percentage is never the goal; changed-line coverage (section 3) is the check.
+3. Take the expected values from what the code is for, never from its body: tests written from code that has a bug assert the bug, and pass. `TW spec src/cart.py::Cart.total` prints the signature, documentation, class and callers and leaves the body out. Write the cases from that; read the body afterwards, for paths you missed. A new test that fails is a finding to look into, not a number to adjust. (Pinning legacy code, section 5, is the exception.)
+4. Many config parameters (OS, runner, stack, flags): `TW pairwise model.json` gives a case table covering every value pair, with if/forbid constraints, instead of the full product; keep known risky triples as explicit extra rows.
+5. Skip tests for getters, framework glue and generated code. A coverage percentage is never the goal; changed-line coverage (section 3) is the check.
 
 ## 2. Run and read
 
