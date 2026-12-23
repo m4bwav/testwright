@@ -92,13 +92,13 @@ def _spoken_for(before, after):
     a hook away. That is not GONE when tests of its file (and `describe`) are there: they ran in its place, or not."""
     names, out, blind = {t["name"] for t in after}, list(after), []
     for t in before:
-        if t["name"] in names or not _stands(t):
+        if t["status"] != "failed" or t["name"] in names or not _stands(t):
             continue
         hook = HOOK.search(t["name"])
         states = {x["status"] for x in after if x["where"] == t["where"] and x["name"].startswith(t["name"][:hook.start()] if hook else "")}
         if states:
             out.append({**t, "status": "passed" if states & RAN else "skipped"})
-            if t["status"] == "failed" and (hook or not any(x is not t and x["where"] == t["where"] for x in before)):
+            if hook or not any(x is not t and x["where"] == t["where"] for x in before):
                 blind.append(t["name"])
     return out, blind
 

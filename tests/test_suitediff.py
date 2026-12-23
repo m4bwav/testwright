@@ -217,6 +217,13 @@ class Cli(unittest.TestCase):
         got, out = self.judge(self.jest(a="t- u+"), self.jest(a="t- u+"))  # a red test makes its suite red too: one failure, not two
         self.assertEqual((got, "0 new failures, 0 gone, 0 no longer run, 1 still failing" in out), (0, True))
 
+    def test_a_file_without_tests_is_no_repair(self):
+        """Node reports a file in which no test ran (--test-only) as one green test. It hid nothing red, so it is GONE."""
+        def node(name):
+            return f'<testsuites><testcase classname="test" name="{name}" file="/w/a.test.js"/><testcase classname="test" name="k" file="/w/b.test.js"/></testsuites>'
+        code, out = self.judge(node("a.test.js"), node("t"), ".xml")
+        self.assertEqual((code, "GONE test.a.test.js [a.test.js] (was passing)" in out), (1, True), out)
+
     def suites(self, *specs):
         """"cart: t- u+" -> <testsuite name="cart"> with tests of one class name."""
         body = ""
