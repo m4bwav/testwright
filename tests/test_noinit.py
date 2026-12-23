@@ -40,6 +40,11 @@ class Flagged(unittest.TestCase):
         self.assertEqual(lines("class TestS:\n    def setup_method(self):\n        self.s = S.__new__(S)\n"
                                "    async def test_a(self):\n        self.s.db = 1\n"), [3])
 
+    def test_two_at_once(self):
+        self.assertEqual(in_test("s, want = S.__new__(S), 3", "s.db = 1", "assert s.total() == want"), [2])
+        self.assertEqual(in_test("a = S.__new__(S)", "a.x = 1", "b = S.__new__(S)", "b.x = 2", "assert a.add(b) == 3"),
+                         [2, 4])
+
 
 class LeftAlone(unittest.TestCase):
     def test_the_constructor_runs_after_all(self):
@@ -50,6 +55,8 @@ class LeftAlone(unittest.TestCase):
 
     def test_new_itself_is_under_test(self):
         self.assertEqual(in_test("a = S.__new__(S)", "b = S.__new__(S)", "assert a is b"), [])
+        for look in ("assert b.level == 3", "assert not hasattr(b, 'level')", "assert a is b"):
+            self.assertEqual(in_test("a = S.__new__(S)", "b = S.__new__(S)", "a.level = 3", look), [], look)
         self.assertEqual(in_test("m = S.__new__(S, 5, 'EUR')", "assert m.cents() == 500"), [])
 
     def test_a_half_built_object_is_the_point(self):
@@ -65,6 +72,16 @@ class LeftAlone(unittest.TestCase):
 
     def test_a_copy_of_a_real_object(self):
         self.assertEqual(in_test("x = S(1)", "y = type(x).__new__(type(x))", "y.__dict__.update(x.__dict__)"), [])
+        for copy in ("y.__dict__.update(x.__dict__)", "y.__dict__ = dict(vars(x))", "y.__dict__ = x.__dict__.copy()",
+                     "for k, v in x.__dict__.items(): setattr(y, k, v)"):
+            self.assertEqual(in_test("x = S(1)", "y = S.__new__(S)", copy, "assert x == y"), [], copy)
+
+    def test_the_usual_deepcopy_of_a_fake(self):
+        for cls in ("self.__class__", "type(self)"):
+            for made in (f"cls = {cls}\n        new = cls.__new__(cls)", f"new = {cls}.__new__({cls})"):
+                self.assertEqual(lines("class Fake(S):\n    def __deepcopy__(self, memo):\n        " + made
+                                       + "\n        for k, v in self.items():\n            setattr(new, k, v)\n"
+                                         "        return new\n"), [], made)
 
 
 class Lint(unittest.TestCase):

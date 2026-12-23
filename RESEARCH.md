@@ -7,6 +7,7 @@ Refresh log for the evergreen unit. Full first pass: [ai-docs/research/2026-11-2
 - .NET has two test platforms with different report flags. Which one runs is set by global.json, and a wrong flag means no tests run, not a missing report.
 - Vitest 5 writes its json and junit reports to `.vitest/` unless told otherwise.
 - Jest Roblox is public and runs through Open Cloud; TestEZ is archived.
+- Files that needed fixes before need them again, and a failing test is best compared with the passing ones around it. Both hold on real repositories, with numbers.
 - Coverage shows that lines ran. Mutation testing and assertion checks show whether a test can fail.
 
 ## Open questions
@@ -35,6 +36,41 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261222-5 · 2026-12-22 · A test server left over from an earlier build
+- Summary: The write-up of a browser DJ trainer lists what broke while an agent built it; one row is that the tests ran against code already changed, because the runner had reused an old preview server. `tw.py serve` did the same: it took any listener on the port as its own server, printed "up", ran the tests against the old build and exited 0, even when the new server had died because the port was taken. It now refuses a port that is in use. The same probe only knew 127.0.0.1, so a Node server told to listen on `localhost` (`::1` on some machines) timed out although it was up; it now tries both. Playwright's `reuseExistingServer: !process.env.CI`, the value its docs suggest, keeps the trap open on a developer machine.
+- Track: practice
+- Sources: https://www.theluckystrike.co.uk/writing/dj-trainer, https://playwright.dev/docs/api/class-testconfig#test-config-web-server
+- Magnitude: minor
+- Applied: `tw.py serve`, SKILL.md section 2, js.md
+
+### R-20261222-9 · 2026-12-22 · Biscepter: bisect where past bugs were, not in the middle
+- Summary: The paper gives each commit the weight of the past bugs that were found exactly that many commits later, and tries the weighted median instead of the middle. In GCC, Linux and MariaDB half of 8,172 guilty commits lie in the newest 0.7% of the history, and on held-out bugs a search took 12.7 steps instead of 17.1 (replayed from records; nothing was built or run). Repeated here on ten other projects from their "Fixes:" lines: the gain is real when no version that passes is known (10% fewer runs on average, 26% on 38 regressions of Python packages), and a formula without records is as good as the learned weights. From a release known to pass nothing is left of it: the learned weights fall back to halving and the formula costs 13% more. The bigger find came from running real tests: `git bisect run` with a test newer than its bug named a wrong commit in 33 of 36 cases, because old versions do not have the test.
+- Track: subject
+- Sources: https://arxiv.org/abs/2610.02995; measurements in [ai-docs/log/2026-12-22-name-the-guilty-commit.md](ai-docs/log/2026-12-22-name-the-guilty-commit.md)
+- Magnitude: major
+- Applied: `tw.py bisect`, SKILL.md section 2, references/bughunt.md step 7
+
+### R-20261222-13 · 2026-12-22 · Flake Laundering: when "do not touch the tests" does harm
+- Summary: 229 scored runs of a coding agent with one model, planned and registered beforehand. Asked only for a green CI it weakened no right test in 60 runs, so the fear behind most test rules did not show. Told not to change tests it repaired wrong ones in 0 of 10 runs instead of 9, and bent right code to fit them. Told that either side may be wrong, to find out which and to say how it knows, it repaired 10 of 10 and weakened none of 40 right ones, for half as much time again (94 against 57 s in the middle). Small: one model, small apps, two tasks with a wrong test. Tried here on 42 cases from real fixes with two local models, one prompt, no tools: 48 of 84 ended right with the balanced wording, 38 with the rule we had, 44 without a rule.
+- Track: practice
+- Sources: https://doi.org/10.5281/zenodo.23721575, https://github.com/zaidwhy/flake-laundering (code MIT, text CC BY); measurements in [ai-docs/log/2026-12-22-the-rule-for-a-red-test.md](ai-docs/log/2026-12-22-the-rule-for-a-red-test.md)
+- Magnitude: minor
+- Applied: SKILL.md (Rules), eval case `wrongtest`
+
+### R-20261222-7 · 2026-12-22 · Narrowing a failure down: Zeller, Why Programs Fail
+- Summary: The book's methods for the time after a test has failed, each measured here on real bugs before it was built. (1) Cutting a failing input by halves, quarters and so on until no single piece can go (chapter 5). It works well once "the same failure" is compared by kind and place, which the book asks for in one page of chapter 13. (2) The same search over the hunks of a change (chapter 13). It finds one to five hunks in most cases, though `git bisect` beats it when there are commits to walk through. (3) Comparing which code failing and passing runs execute (chapter 11). The study it cites had 18 of 20 defects in the most suspect fifth of the code, on small programs; on 252 real bugs of nine Python packages the changed function was among the first three in 52%. (4) Files with past fixes and many changes have more later fixes (chapter 16). Held up in 11 of 12 repositories. Not built: the debugging logbook and the rules for fixing (one fix at a time, take back a fix that did not help, look for the same mistake elsewhere), because only runs with agents that debug could show a gain.
+- Track: subject
+- Sources: Andreas Zeller, Why Programs Fail: A Guide to Systematic Debugging, 2nd edition, Morgan Kaufmann 2009; measurements in [ai-docs/log/2026-12-22-narrow-a-failure-down.md](ai-docs/log/2026-12-22-narrow-a-failure-down.md)
+- Magnitude: major
+- Applied: `tw.py suspect`, `tw.py shrink`, `tw.py plan`, SKILL.md sections 1 and 2, references/bughunt.md, references/python.md
+
+### R-20261222-8 · 2026-12-22 · Shrink Ray, a test-case reducer for many formats
+- Summary: MIT, by the author of Hypothesis. Takes a file and a script that says "still interesting", has passes for programming languages (tree-sitter, clang_delta) and runs tests in parallel; since 2026 a small local language model proposes rewrites as well. Needs Python 3.12 and 14 packages. On Windows it does not start (it asks for `signal.SIGQUIT` and `os.setsid`; version 26.4.14.0 tried, the source of 26.9.13.0 still has the first), so its results were not compared with `tw.py shrink`. The better choice for source code and C on Linux or macOS, and the bug hunt page says so.
+- Track: subject
+- Sources: https://github.com/DRMacIver/shrinkray
+- Magnitude: minor
+- Applied: references/bughunt.md
+
 ### R-20261222-1 · 2026-12-22 · Generated action sequences against a running UI, and tests that pin old code
 - Summary: Read as text, nothing installed or run here. (1) Bombadil (MIT) property-tests a web or terminal UI in a loop without a model: read state, check the rules, take a weighted random action, wait for the next state. With no rules it already reports HTTP 4xx and 5xx, uncaught exceptions and console errors; rules can speak about time ("after Save, a spinner appears eventually"). The web app line in [bughunt](references/bughunt.md) names scripted routes and double submits, not generated sequences. (2) Tear (MIT) drives a real app through many action orders, controls the order of async tasks, shrinks a failure to its shortest sequence and prints a replay token: a candidate for races and lost updates. (3) Tests that pin an implementation make an agent keep old code alive through a rewrite; one team deletes the feature and its tests in a first commit, plans again, then builds. For testwright: take (3) only when the behaviour to keep is written down or pinned from outside first (see [legacy](references/legacy.md)), or the deletion loses the only record of it. For (1) and (2), plant a double-submit bug in a small app and compare time to first failure with a Playwright script before naming either tool in bughunt.
 - Track: subject
@@ -49,6 +85,13 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py model --mutants`, games.md (Flow tables), bughunt.md (Oracles)
 
+### R-20261222-4 · 2026-12-22 · A baseline gate that a deleted case passes
+- Summary: The eval gate in this agent harness template (MIT) keeps each task's result in a committed baseline and fails CI when a task that passed now fails, a score drops or a pass rate falls. Run on inputs its tests do not cover, its comparison reported nothing when a passing and a failing task were deleted, when the remaining tasks were all skipped, or when the whole suite was missing: it walks the new results only. `tw.py parse` had the same blind spot, with no earlier run to look at: deleting or skipping the one red test exited 0. Checked on 14 edits to a small suite under Node's test runner, right answers written first: `parse` alone was right on 10, `parse --before` on 13 (one answer, for a test moved to another file, was corrected after scoring). The miss: a red Node test marked `todo` is reported as still failing, although Node itself then exits 0. A first version paired a test that left with one that arrived under a similar title and called it moved, so a deleted red test passed; a report cannot prove a move, so it now says GONE with a hint. On 14 further cases, written before that repair, it was right on 14 against 6. A second gap: Node writes the same class name for every top-level test, so a red test deleted in one file and a new one with its title in another looked repaired. The file, or the class in a TRX file, is now part of a test's identity: right on 14 of 14 on a third set, against 7 for the version before. A third gap was the guess at the folder of a second checkout: a package replaced by a copy lined up as a renamed checkout. The folder is no longer guessed; two checkouts need `--roots`, and without it every test is GONE.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/Enterprise-Agent-Harness-Project-Template (commit 02d40b3: src/harness/evals/runner.py, docs/evals.md)
+- Magnitude: minor
+- Applied: `tw.py parse --before`, SKILL.md section 2
+
 ### R-20261222-3 · 2026-12-22 · Random numbers returned as measurements
 - Summary: Read, not run. claude-agent-orchestration is a copy of an alpha of Claude-Flow v3 (MIT, by rUv; the copy's LICENSE names another holder). Its status page ticks "Real performance metrics" and "Real security scanning". In the code, the MCP tool described to agents as "Analyze a GitHub repository" returns commit counts, test coverage and security issues from `Math.random()` for any repository name; the system health tool does the same for latency, and model training for accuracy. The headline "2.49x to 7.47x" attention speedup matches a line that sets the speedup to 2.49 plus a random number times 4.98. A warning that the tools call no API sits in a source comment, which the calling agent never sees. `tw.py lint` reads tests, so it had nothing to say about any of this. The new check was scored on files from other repositories whose lines were labelled before the first run; it is precise and misses many, as its docstring says.
 - Track: subject
@@ -56,12 +99,19 @@ Testing:
 - Magnitude: minor
 - Applied: `tw.py invented`, SKILL.md section 4
 
-### R-010 · 2026-12-22 · Tests that skip the constructor
+### R-20261222-10 · 2026-12-22 · Tests that skip the constructor
 - Summary: Read, not run. nanolize (NVIDIA, Apache-2.0) rewrites a repository and keeps only the behaviour its tests pin, so its test designer and reviewer prompts refuse a test whose object was made with the constructor skipped: it pins the implementation. The pattern is common in public Python suites, nanolize's own included. Only the rule was taken; the code is new.
 - Track: practice
 - Sources: https://github.com/NVlabs/nanolize (docs/prompts.md: Test designer, Test reviewer)
 - Magnitude: minor
 - Applied: `tw.py lint` (scripts/noinit.py), SKILL.md section 4
+
+### R-20261222-6 · 2026-12-22 · A restore that only runs when the process lives
+- Summary: thermalctl (Rust, MIT, one release) changes clock and power limits and writes the way back to a file, which the next start replays after a crash or a power cut. `oldfail` had the same exposure: it held the fix in memory only while the old code was in place, so a kill at that moment lost uncommitted work, and the next run took the old code for the fix and reported the files as restored. Read in thermalctl's source: it writes its file after the change, not before as its comment says, and deletes it even when the undo failed. `undo.py` does both the other way round, and like thermalctl allows one run at a time: two overlapping runs took each other's old code for the fix.
+- Track: practice
+- Sources: https://github.com/ashishpatel26/thermalctl/tree/f4800995d08e418b1b94bd078341ac788e805508 (src/config.rs, src/control.rs)
+- Magnitude: 0.4
+- Applied: undo.py, `oldfail --restore`, tests/test_undo.py
 
 ### R-20261221-1 · 2026-12-21 · `tw.py run` ran no tests on Microsoft.Testing.Platform repositories
 - Summary: With `"runner": "Microsoft.Testing.Platform"` in global.json, `dotnet test --logger trx` on an xUnit v3 4.0.1 project ended with exit code 5 and "Zero tests ran"; so did `--report-trx` without its package; `--report-xunit-trx` wrote the file. Microsoft's page says an unregistered option is rejected with exit code 5; silent ignoring belongs to the older mode. xunit.v3 4.x supports MTP 2 only.
