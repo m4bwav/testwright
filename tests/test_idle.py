@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -36,7 +37,7 @@ CASES = {
     "own_name": ("Tool().test_own_name([])\nassert load() == []", None),
     "all_and_more": ("assert load() == [] and all(r for r in load())", None),
     "has": ("if getattr(sys, 'nope', None):\n    assert load() == 1\nif not hasattr(sys, 'nope'):\n    return\nassert load() == 1", None),
-    "good": ("assert (\n    len(load())\n    == 0\n), 'x'\nassert all(x for x in [1])", None),
+    "good": ("go = lambda *rows: rows\nassert (\n    len(load())\n    == 0\n), 'x'\nassert all(x for x in [1])", None),
     "all_once": ("for rows in ([1], []):\n    assert all(rows)", None),
     "all_as_before": ("it = iter([1, 0, 2])\nassert not all(it)\nassert list(it) == [2]\nassert all([]) is True and all([0]) is False and all([1, 'a']) is True\n"
                       "with pytest.raises(TypeError):\n    all(3)", None),
@@ -52,10 +53,6 @@ CASES = {
     "nothing_to_check": ("load()", None),
     "red": ("for r in load():\n    assert r\nraise OSError", None),
 }
-
-
-def indent(text):
-    return "".join("    %s\n" % line for line in text.split("\n"))
 
 
 @unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest")
@@ -76,7 +73,7 @@ class Idle(unittest.TestCase):
         text, want = HEAD, {}
         for name, (body, said) in CASES.items():
             start = text.count("\n") + 1
-            text += "def test_%s():\n%s\n\n" % (name, indent(body))
+            text += "def test_%s():\n%s\n\n\n" % (name, textwrap.indent(body, "    "))
             if said:
                 want["test_" + name] = (start, said)
         for old in ({}, {"TESTWRIGHT_SUSPECT_SETTRACE": "1"}):      # sys.monitoring, and what older Pythons have
@@ -109,10 +106,11 @@ class Idle(unittest.TestCase):
         code, out, _ = self.idle(text)
         self.assertEqual((code, "test_a " in out), (1, False))
         self.assertIn("test_b  CHECKS NOTHING\n    line 31: assert x  (the case in line 30 never comes)\n2 passing", out)
-        for faults, want, said in (([OSError("oh"), "so"], 1, "assert x  (so)\n2 passing"), (OSError("oh"), 2, "could not judge test_it.py:28 test_b (OSError: oh)")):
-            with mock.patch("idle.why", side_effect=faults):
+        for part, faults, want, said in (("why", [OSError("oh"), "so"], 1, "assert x  (so)\n2 passing"), ("why", [OSError("oh"), "so"], 1, "judge test_it.py:20 test_a (OSError: oh)"),
+                                         ("why", OSError("oh"), 2, "judge test_it.py:28 test_b (OSError: oh)"), ("check", OverflowError("oh"), 2, "judge test_it.py (OverflowError: oh)")):
+            with mock.patch("idle." + part, side_effect=faults):
                 code, out, _ = self.idle(text)
-            self.assertEqual((code, said in out, "could not judge test_it.py:20 test_a (OSError: oh)" in out), (want, True, True), out)
+            self.assertEqual((code, said in out), (want, True), out)
 
     def test_exit_codes(self):
         some = "import pytest\n\n\n@pytest.mark.parametrize('n', [0, 1, 2])\ndef test_a(n):\n    if n == 2:\n        assert n\n    assert n != 1\n"

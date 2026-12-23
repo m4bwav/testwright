@@ -78,11 +78,11 @@ def check(node):
     if any(re.fullmatch("assert_?(true|false)", name(c), re.I) and c.args and isinstance(c.args[0], ast.Constant) for c in calls):
         return None
     sure = any(SURE.search(name(c)) for c in calls)
-    whole = any(name(x) == "all" for c in calls for x in getattr(c, "args", [])[:1])
+    whole = any(name(x) == "all" for c in calls if isinstance(c, ast.Call) for x in c.args[:1])
     return (range(node.lineno, last + 1), sure, whole) if sure or any(CHECK.search(name(c)) for c in calls) else None
 
 
-def functions(path):
+def functions(path, lost):
     """[{name, line, body: its lines, local: names it sets, checks: [(what check() says, nodes from the function down to it)]}]"""
     out = []
 
@@ -100,8 +100,10 @@ def functions(path):
         with warnings.catch_warnings():     # an old escape in somebody's string is not our business
             warnings.simplefilter("ignore")
             walk(ast.parse(Path(path).read_bytes()), "", [])
-    except (OSError, SyntaxError, ValueError, RecursionError):
+    except (OSError, SyntaxError, ValueError):      # a test made this file and took it away again
         pass
+    except Exception as e:      # a fault of ours, here and in find(): the others keep their report
+        lost.append("could not judge %s (%s: %s)" % (path.name, type(e).__name__, e))
     return out
 
 
@@ -135,11 +137,10 @@ def why(way, lines, local):
         if isinstance(up, ast.If):
             text = " ".join(ast.unparse(up.test).split())[:60]
             return None if checks([up]) else "`%s` in line %d is %s true" % (text, up.lineno, "never" if field == "body" else "always")
-        if isinstance(up, ast.ExceptHandler):
-            return "no exception comes to line %d" % up.lineno
         if isinstance(up, (ast.For, ast.AsyncFor, ast.While)):
             return "the loop in line %d has nothing to go through" % up.lineno if field == "body" else None
-        return ("the case in line %d never comes" % up.pattern.lineno if hasattr(up, "pattern") else
+        return ("no exception comes to line %d" % up.lineno if isinstance(up, ast.ExceptHandler) else
+                "the case in line %d never comes" % up.pattern.lineno if hasattr(up, "pattern") else
                 "%s() is never called" % up.name if hasattr(up, "name") else "the block of line %d is left before it" % up.lineno)
 
 
@@ -147,14 +148,14 @@ def find(root, found, empty):
     """[{file, line, test, checked: whether it checks anything, idle: [{line, code, why}]}] of the tests that pass, and
     [what went wrong] with those that could not be judged"""
     import tw
-    files, rows = {}, {}
+    files, rows, out, lost = {}, {}, [], []
     for name, test in found.items():
         by, mine, helped, own = {}, [], False, re.sub(r"(?s)\[.*", "", name).split("::")[1:]
         for f, n in test["lines"]:
             by.setdefault(f, set()).add(n)
         for f, lines in by.items():
             if tw.TEST_FILE.match(f.rsplit("/", 1)[-1]) or re.search(r"(^|/)(tests?|testing)/|(^|/)(conftest|[^/]*(helper|test_?util)[^/]*)\.py$", f):
-                files[f] = files.get(f) or functions(Path(root) / f)
+                files[f] = files[f] if f in files else functions(Path(root) / f, lost)
                 exact = len(own) < 2 or any(t["name"].split(".") == own for t in files[f])      # else inherited from another class
                 for t in files[f]:
                     at = t["name"].split(".")
@@ -166,7 +167,6 @@ def find(root, found, empty):
         for row in mine:        # all cases of a test together: one of them may well skip an assertion
             row["passed"] |= test["outcome"] == "passed"
             row["helped"] |= helped
-    out, lost = [], []
     for (f, line), row in sorted(rows.items()):
         idle, checked = [], row["helped"]
         try:
@@ -178,7 +178,7 @@ def find(root, found, empty):
                 reason = "all() has nothing to go through" if hollow else sure and not fine and why(way, row["lines"], row["test"]["local"])
                 if reason:
                     idle.append({"line": at[0], "code": code[at[0] - 1].strip()[:100], "why": reason})
-        except Exception as e:      # a fault of ours in one test: the others keep their report
+        except Exception as e:
             lost.append("could not judge %s:%d %s (%s: %s)" % (f, line, row["test"]["name"], type(e).__name__, e))
         if row["passed"] and idle:
             out.append({"file": f, "line": line, "test": row["test"]["name"], "checked": checked, "idle": idle})
