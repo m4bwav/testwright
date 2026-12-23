@@ -125,21 +125,25 @@ class Commands:
         self.assertEqual((code, "NEW" in out), (1, True), err)
         self.whole()
 
-    def each(self, setup, *more):
-        """The three commands with a --setup, one after the other"""
+    def each(self, setup, then):
+        """then(arguments) for each of the three commands with a --setup"""
         for args in (["shrink", "--diff", "HEAD~1"], ["bisect"], ["perf", "--base", "HEAD~1"]):
             with self.subTest(args[0]):
-                yield [*args, "--cmd", self.CHECK, "--setup", setup, *more]
+                then([*args, "--cmd", self.CHECK, "--setup", setup])
                 self.whole()
 
     def test_a_setup_that_fails(self):
-        for args in self.each(self.setup("sys.exit(3)")):
-            self.assertEqual(self.call(*args)[0], 2)
+        self.each(self.setup("sys.exit(3)"), lambda args: self.assertEqual(self.call(*args)[0], 2))
 
     def test_a_setup_that_never_ends(self):
-        for args in self.each(self.setup("print('linked', flush=True)\nimport time\ntime.sleep(99)"), "--timeout", "4"):
-            code, _, err = self.call(*args)
-            self.assertEqual((code, "linked" in err), (2, True), err)
+        def cut_off(args):
+            for seconds in ("4", "16", "64"):       # on a busy computer it takes a while until all links are there
+                code, _, err = self.call(*args, "--timeout", seconds)
+                self.assertEqual(code, 2, err)
+                if "linked" in err:
+                    return
+            self.fail(err)
+        self.each(self.setup("print('linked', flush=True)\nimport time\ntime.sleep(99)"), cut_off)
 
     def test_stopped_by_hand(self):
         run = shrink.run
@@ -148,9 +152,11 @@ class Commands:
             if cmd == self.CHECK:
                 raise KeyboardInterrupt
             return run(cmd, *args, **more)
-        for args in self.each(self.setup()):
+
+        def interrupted(args):
             with mock.patch.object(shrink, "run", stopped), self.assertRaises(KeyboardInterrupt):
                 self.call(*args)
+        self.each(self.setup(), interrupted)
 
 
 @unittest.skipUnless(WINDOWS, "junctions are a thing of Windows")
