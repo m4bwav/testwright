@@ -19,6 +19,8 @@ Commands:
                                 the noise allows an answer; times CMD, or reads the metrics JSON it writes to {};
                                 exit 1 slower, 0 not, 2 unsure, with the number of runs that would settle it;
                                 --setup fetches what git ignores into the worktree, such as installed packages
+                                or links to them (mklink /J). Here and in newfail, shrink and bisect nothing is written
+                                or deleted through a link, unless a program in the background makes it meanwhile
   perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare the metrics JSON of one or more runs to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
@@ -728,6 +730,7 @@ def _nf_run(cmd, cwd):
 
 def newfail(cmd, base, cwd, match, before, after, as_json):
     from collections import Counter
+    import shrink
     roots = []
     if before or after:
         if not (before and after) or cmd:
@@ -754,8 +757,7 @@ def newfail(cmd, base, cwd, match, before, after, as_json):
         try:
             b_rc, b_text = _nf_run(cmd, wt / rel)
         finally:
-            subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=root, capture_output=True)
-            shutil.rmtree(tmp, ignore_errors=True)
+            shrink.drop(tmp, wt, root)          # CMD may have linked a real folder into it
         a_rc, a_text = _nf_run(cmd, cwd)
         # longest first, so a subfolder root is replaced before its parent
         roots = sorted({p.as_posix() for p in (wt / rel, wt, cwd, root)}, key=len, reverse=True)
