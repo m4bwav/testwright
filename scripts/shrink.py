@@ -11,6 +11,8 @@ original: same exit code, same kind of error at the same place (or --match RE in
 the line of code for an input. A change moves lines and leaves the input alone, so there it is the function,
 and the message counts too when it is the same on every run.
 """
+import contextlib
+import itertools
 import json
 import os
 import re
@@ -34,6 +36,7 @@ FIRST = [re.compile(r"^\s+at (?:(?P<func>.+?) \()?(?P<file>\S.*?):(?P<line>\d+):
 GOES_ON = re.compile(r"\s*([)\]}]|</|(end|else|elif|except|finally|catch)\b)")
 SAYS = re.compile(r"\b(error|fatal|panic(ked)?)\b", re.I)
 PYTEST = re.compile(r"(?:^E(?: .*)?$\n?)+", re.M)
+LINK, COUNT = 0x20000000, itertools.count(1)       # Windows marks with that bit what stands for another place
 
 
 class Limit(Exception):
@@ -401,6 +404,93 @@ def plumbing(hooks):
     return git, must
 
 
+def far(path):
+    """Windows: the form of a path that allows more than 260 characters"""
+    path = os.path.abspath(path)
+    return path if path.startswith("\\\\") else "\\\\?\\" + path
+
+
+def is_link(path):
+    """Windows: a junction or a symbolic link? os.path.islink does not know junctions."""
+    return os.path.lexists(path) and bool(os.lstat(path).st_reparse_tag & LINK)
+
+
+def each_link(folder, act):
+    """Windows: act(path) for every link in `folder`, never looking behind one. Gives [(path, error)] of what failed or could not be looked into."""
+    left, todo = [], [far(folder)] if os.name == "nt" else []
+    while todo:
+        path = todo.pop()
+        try:
+            with os.scandir(path) as entries:
+                for entry in list(entries):
+                    try:
+                        if entry.stat(follow_symlinks=False).st_reparse_tag & LINK:
+                            act(entry.path)
+                        elif entry.is_dir(follow_symlinks=False):
+                            todo.append(entry.path)
+                    except OSError as e:
+                        left.append((entry.path, e))
+        except FileNotFoundError:       # gone meanwhile
+            pass
+        except OSError as e:
+            left.append((path, e))
+    return [(path[4:] if path.startswith("\\\\?\\") else path, e) for path, e in left]
+
+
+def aside(tree, stay=()):
+    """({link: where it is meanwhile}, back). Windows: no link stands in the worktree `tree` until back() is called, except those in `stay`. A command
+    of the user may have linked a real folder, and git and Python write and delete through a link. So each link moves out, and an empty folder
+    keeps its place: git clean decides about that as about the link. back() puts a link where that folder is still there and empty, and leaves the
+    others in the dict. Not covered: a program in the background that makes a link again in between."""
+    out = {}
+
+    def move(path):
+        if path not in stay:
+            out[path] = "%s-link%d" % (far(tree), next(COUNT))
+            os.rename(path, out[path])
+            os.mkdir(path)
+
+    def back():
+        for path, now in list(out.items()):
+            with contextlib.suppress(OSError):      # something stands there, or git took the folder away
+                if not os.lstat(path).st_reparse_tag & LINK:        # else it is a symbolic link that git tracks
+                    os.rmdir(path)
+                    os.rename(now, path)
+                del out[path]
+        for now in out.values():
+            with contextlib.suppress(OSError):
+                os.unlink(now)
+    for path, e in each_link(tree, move):
+        raise ValueError("git could write through a link here that cannot be taken out: %s: %s" % (path, e.strerror or e))
+    return out, back
+
+
+def listed(head, lines):
+    print("\n  ".join([head, *lines[:5], *["and %d more" % (len(lines) - 5)] * (len(lines) > 5)]), file=sys.stderr)
+
+
+def without(tree, out, told):
+    """Say once for each link in `out`, what back() left there, that the command runs without it"""
+    new = [p for p in out if p not in told and not is_link(p)]
+    told.update(new)
+    if new:
+        listed("LINK NOT PUT BACK: git has something of its own there or cleaned the place, so the command runs without it unless it makes it again:",
+               [p[len(far(tree)) + 1:] for p in new])
+
+
+def drop(tmp, tree, repo):
+    """Delete the temporary folder `tmp` with `tree` in it, a worktree of `repo` (None: none was made). Git for Windows before 2.54 goes
+    through a junction and deletes what is in the real folder, so the links go first. While one could be left, nothing is deleted."""
+    left = each_link(tmp, os.unlink)        # of a link to a folder it takes the link, and it cannot delete a folder
+    if left:
+        return listed("NOT DELETED: the temporary folder %s, because it may still hold a link, and deleting through a link can empty the folder it points to. "
+                      "Take the link out (cmd /c rmdir \"LINK\", without /s), delete the folder, then run git worktree prune." % tmp,
+                      ["%s: %s" % (path, e.strerror or e) for path, e in left])
+    if tree and repo:
+        subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(tree)], capture_output=True)
+    shutil.rmtree(tmp, ignore_errors=True)      # git leaves the folder when an ignored link such as node_modules is in it
+
+
 def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, timeout=600, keep=None, still=()):
     """([[(file, header, hunk)]], report): each list alone is enough to break `good`, and none of its hunks can go.
     Files in `still` stay as they are in `good`."""
@@ -416,25 +506,37 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
             raise ValueError("no difference between %s and %s" % (good, bad or "the working files"))
         must(top, "worktree", "add", "--detach", "-q", tree, good)
         where, made, mine = str(Path(tree) / prefix), [], [("", (prefix + s).replace("\\", "/").rstrip("/")) for s in still]
+        own, told = [], set()
         if setup:
+            each_link(tree, own.append)     # symbolic links that git tracks
             out, code = run(setup, where, timeout, stays=True)      # the tests may need a server that it brings up
             if code != 0:
                 raise ValueError("the setup command failed: " + out.strip()[-300:])
+            links, back = aside(tree, own)
+            mine += [("", p[len(far(tree)) + 1:].replace("\\", "/")) for p in links]      # status is silent about those that git ignores
             must(tree, "add", "-u")     # what the setup changed or made is part of the good version, and not to blame
+            back()
             mine += [(x[:2], x[3:].rstrip("/")) for x in must(tree, "status", "--porcelain", "-z", "--no-renames").decode("utf-8", "replace").split("\0") if x]
             made = [n for how, n in mine if how == "??"]
-        parts = [p for p in parts if not any((p[0] + "/").startswith(n + "/") for _, n in mine)]
+        mine = tuple(os.path.normcase(n + "/") for _, n in mine)
+        parts = [p for p in parts if not os.path.normcase(p[0] + "/").startswith(mine)]
         added = [Path(tree) / n for n, head, _ in parts if "\nnew file mode" in head]
 
         def attempt(ks, limit):
+            links, back = aside(tree)
             git(tree, "checkout", "-q", "-f", "--", ".")
             for f in added:             # git clean leaves a file alone that .gitignore names
-                f.unlink(missing_ok=True)
+                if os.path.lexists(f):  # a folder there is the empty one that keeps the place of a link
+                    (f.unlink if f.is_symlink() or not f.is_dir() else f.rmdir)()
             git(tree, "clean", "-f", "-d", "-q", *("--exclude=/" + m for m in made))
             code, _, err = git(tree, "apply", "--whitespace=nowarn", "-", data=patch([parts[k] for k in ks])) if ks else (0, "", "")
+            back()
             if code and len(ks) == len(parts):
                 raise ValueError("the whole change cannot be applied on %s: %s" % (good, err))
-            return ("", None) if code else run(cmd, where, limit)
+            if code:
+                return "", None
+            without(tree, links, told)
+            return run(cmd, where, limit)
         probe, full = Probe(attempt, match, max_runs, timeout, "func", keep and (lambda ks: keep(patch([parts[k] for k in ks])))), True
         if probe.outcome(()) is not None:
             raise ValueError("%s fails too: the change is not to blame, the worktree lacks files that git ignores (--setup), or the command is wrong. It says: %s"
@@ -456,9 +558,7 @@ def shrink_diff(repo, good, bad, cmd, match=None, setup=None, max_runs=200, time
         return [[parts[k] for k in c] for c in causes], dict(probe.report(full), before=len(parts), after=len(set(sum(causes, ()))), causes=len(causes),
                                                              files=len({p[0] for p in parts}), without_them=left, unit="hunk")
     finally:
-        if top:
-            git(top, "worktree", "remove", "--force", tree)
-        shutil.rmtree(tmp, ignore_errors=True)      # git leaves the folder when an ignored link such as node_modules is in it
+        drop(tmp, tree, top)
 
 
 def _short(text, where=""):

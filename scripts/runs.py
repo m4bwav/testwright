@@ -147,9 +147,7 @@ def versus(cmd, against, base, setup, cwd, tolerance, most, timeout, as_json):
                 if not open_ or n >= 10 and min(r["need"] for r in open_) > 3 * most:
                     break
     finally:
-        if tree:
-            subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=cwd, capture_output=True)
-        shutil.rmtree(tmp, ignore_errors=True)
+        shrink.drop(tmp, tree, cwd)
     return report(rows, tolerance, as_json, "old", "new")
 
 

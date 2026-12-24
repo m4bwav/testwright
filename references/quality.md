@@ -1,6 +1,6 @@
 # Suite quality
 
-1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, vague test names. Fix each or say why it stays.
+1. `TW lint <tests>`: never-failing assertions, tests with no assertion, mock-only assertions, truthy-only checks, fixed sleeps, waits that give up after a counted number of tries, vague test names. Fix each or say why it stays. It does not see a wait behind a helper or another name: `await delay(100)`, `asyncio.sleep(1)`, `cy.wait(500)`.
 2. Mutation testing on changed code only (full runs take hours):
    - .NET: `dotnet stryker --since:main --reporter json --reporter html` (Stryker.NET; version 5 needs the .NET 10 runtime).
    - JS/TS: `npx stryker run --incremental` (StrykerJS).
@@ -8,7 +8,22 @@
    Check flags with each tool's `--help` first. Report the mutation score and every surviving mutant in risky code, then write the test that kills it. Line coverage cannot stand in for this: in eight industrial repositories with agent-written tests, some files with full line coverage killed no mutant, and up to 30% of assertions only checked that a value was there (https://arxiv.org/abs/2612.22284).
 3. Unity and Luau: three to five hand mutants in a worktree; each must turn a test red.
 4. Flaky tests fail then pass on rerun. Report each with its rerun count, find the cause (time, order, shared state, network, unseeded random, async wait), and quarantine only with a tag the owner can see.
-5. Slow tests: `TW slow`. Over a second in a unit suite usually means real I/O or sleeps.
+   - Red on one branch only, or on every rerun: that is a regression, not a flake.
+   - A real wait ends when the state is there and gives up at a deadline in time, 10 s or more. 100 tries of 10 ms are a budget of one second that nobody wrote down, and a busy runner uses it up. Wait for every state the test asserts afterwards.
+   - A larger timeout, a retry or a skip on one system hides the wait. Take the wait out: a fake clock, an event, or a file the test writes when the helper may go on.
+   - Prove the repair both ways. Make the suspected timer or helper much slower: the test must still pass. Make the state impossible: the test must fail with a message that names what it waited for.
+5. Slow tests: `TW slow`. Over a second in a unit suite usually means real I/O or sleeps. "Took less than 500 ms" fails on a busy runner; count the calls or the steps instead.
+
+## Tests that pass without checking
+
+`TW idle --cmd "pytest tests"` finds assertions that never ran in tests that pass. In 28 public Python suites (96,284 passing tests, 64,243 of them in packaging) it named 11 tests, and `TW lint` none of them. Some of the suites ran in part, for want of a package: networkx, markdown, jinja, pygments, pyparsing and tabulate. Five of the 11 were holes: in click a test whose `runner.invoke` and assertions are indented into the command, which is never called; in sortedcontainers a test that starts with `return`.
+
+- To trust: a listed assertion did not run, or it is an `all()` that ran over nothing. A second instrument (a call put before every assertion) agreed on every line named in these suites.
+- To read: whether that matters. Four of the 11 were fine, such as a branch for another version or a line that is there never to be reached.
+- Not seen: assertions inside a helper function, a block on one line (`for r in rows: assert r`), `ok = all(...)` before `assert ok`, `all(...)` as part of a longer condition, a `zip` that stops early, `not any(...)` over nothing, a test whose body never runs (`async def` in a plain `TestCase`), a test class made inside a function.
+- Left out on purpose: branches that depend on the platform, the version or an optional package. They are told by their text, so any `if` on a name set outside the test, or with a word like `version` or `available` in it, is left out too. A platform check that the test keeps in a variable first is named.
+- CHECKS NOTHING can be wrong when the check sits in a helper that is no test support file by its name. Run the whole suite: with `-k` or `-x` a case that was left out counts as never run, and a note says so.
+- To repair: check the amount before the loop (`assert len(rows) == 3`), use `pytest.raises` instead of `try`/`except`, and `pytest.skip` when a tool is missing. Then break the code once and see the test fail. Jest and Vitest have a switch for it ([js](js.md)). Elsewhere put the check of the amount before each loop of assertions by hand.
 
 ## Pruning
 
