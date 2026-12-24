@@ -25,7 +25,8 @@ Commands:
   perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare the metrics JSON of one or more runs to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
-                                prove a test fails on the old code and passes on the fix, no git stash
+                                prove a test fails on the old code and passes on the fix, no git stash; tests stay as they are,
+                                and a failure for want of a name that the fix brought in is no proof
   oldfail --restore [--dir D]   put the files back after an oldfail that was killed halfway
   model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
@@ -651,11 +652,12 @@ def perf(run_paths, golden_path, history, tolerance, bless, as_json):
 
 def _run_cmd(cmd, cwd):
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
-    tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
-    return r.returncode, tail
+    out = r.stdout + r.stderr
+    return r.returncode, out.strip().splitlines()[-3:], out
 
 
 def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
+    import oldwhy
     import undo
     cwd = Path(cwd).resolve()
     root = undo.git_path("--show-toplevel", cwd)
@@ -673,7 +675,10 @@ def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
         mtimes[fp] = fp.stat().st_mtime_ns if fp.exists() else None
         g = subprocess.run(["git", "show", f"{base}:{rel}"], cwd=root, capture_output=True)
         old[fp] = g.stdout if g.returncode == 0 else None  # None: file is new in the fix
-    new_rc, new_tail = _run_cmd(cmd, cwd)
+    kept = oldwhy.tests(old, root, cwd, cmd)
+    for fp in kept:
+        del saved[fp], old[fp], mtimes[fp]
+    new_rc, new_tail, _ = _run_cmd(cmd, cwd)
     mine = undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
     try:
         for fp, data in old.items():
@@ -684,27 +689,33 @@ def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
                 # same size and same second would let mtime-keyed caches (.pyc, build tools) reuse the fix
                 t = (mtimes[fp] or 0) - 3600 * 10**9
                 os.utime(fp, ns=(t, t))
-        old_rc, old_tail = _run_cmd(cmd, cwd)
+        old_rc, old_tail, old_out = _run_cmd(cmd, cwd)
     finally:
         for line in undo.put_back(home, mine)[1]:
             print(line, file=sys.stderr)
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
+    absent = oldwhy.missing(old_out, saved, old) if old_rc else []
     if new_rc != 0:
         verdict = "FIX FAILS"
-    elif old_rc == 0:
+    elif old_rc == 0 or absent:
         verdict = "NOT PROVEN"
     else:
         verdict = "PROVEN"
     rep = {"verdict": verdict, "base": base, "files": [str(f) for f in files], "new_exit": new_rc,
-           "old_exit": old_rc, "new_tail": new_tail, "old_tail": old_tail, "restored": intact}
+           "old_exit": old_rc, "new_tail": new_tail, "old_tail": old_tail, "restored": intact,
+           "kept": [fp.relative_to(root).as_posix() for fp in kept], "missing": absent}
     if as_json:
         print(json.dumps(rep, indent=2))
     else:
         print(f"with fix:   exit {new_rc}  " + " | ".join(new_tail))
         print(f"at {base}: exit {old_rc}  " + " | ".join(old_tail))
+        for f in rep["kept"]:
+            print(f"kept as it is on both sides: {f} (a test, not the fix)")
         print("working files restored" if intact else "WARNING: working files differ from before the run")
         print({"PROVEN": "PROVEN: the test fails on the old code and passes on the fix",
-               "NOT PROVEN": "NOT PROVEN: the test also passes on the old code, so it does not catch the bug",
+               "NOT PROVEN": f"NOT PROVEN: on the old code the test stops at {', '.join(absent)}, which the fix brought in, so it fails there "
+                             "whatever it checks. Test through something both versions have, or break the new code by hand and watch the test fail"
+                             if absent else "NOT PROVEN: the test also passes on the old code, so it does not catch the bug",
                "FIX FAILS": "FIX FAILS: the test does not pass with the fix"}[verdict])
     return 0 if verdict == "PROVEN" and intact else 1
 

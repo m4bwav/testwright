@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-14 · 2026-12-23 · A red test proves something only when it is red for the right reason
+- Summary: the agent rules in n8n's repository ask for the failing run of a test before the fix, and count it only when it shows the reported bug: an import error, a typo or a broken fixture is no failure. `oldfail` did not look at the reason, and the command in SKILL.md made it worse: it names the test file, so that file was put back too. A new test was gone in the old run, and "file not found" counted as PROVEN, also for `assert True`. A check added to an old test file was gone as well, and a good test came out as NOT PROVEN. Tried on fix commits of sqlparse, click and python-tabulate: the command SKILL.md shows said PROVEN for 5 of the 98 whose test fails without the fix, and says it for 95 now. Held out (attrs, tomlkit, mistune, pyjwt): 10 of 72 before, 67 now. Tests that pass on the old code too (35 commits in all) stay NOT PROVEN. The eight that are left stop at a name that the fix brought in.
+- Track: practice
+- Sources: https://github.com/n8n-io/n8n (rules for unit tests and for its fault harness; Sustainable Use License, so only the idea was used)
+- Magnitude: major
+- Applied: `tw.py oldfail`, `scripts/oldwhy.py`, SKILL.md section 2
+
 ### R-20261223-12 · 2026-12-23 · Waits in tests: a deadline, not a number of tries
 - Summary: opencode, a large coding agent in TypeScript, writes down for its agents which tests failed on its own CI and why. A helper with 100 tries of 10 ms gave up on a slow Linux push, and a helper process with a fixed 50 ms pause raced its test. Their rules: a poll ends at a generous deadline in time and returns as soon as the state is there; the test, not a timer, lets the helper go on; no larger timeout, retry or skip to cover a sleep. `tw.py lint` told a poll with a deadline to "wait on a condition instead", which it already did, and saw neither `Bun.sleep` nor the counted tries. Not used: their list of Windows facts, and a rule for "took less than 500 ms", which is only a sentence in quality.md.
 - Track: practice
