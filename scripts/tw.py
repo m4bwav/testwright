@@ -45,6 +45,10 @@ Commands:
   newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
                                 run a check (lint, validator, test run) at REF and on the working files,
                                 or compare two saved outputs; report only the findings the edit added
+  quieted [PATCH|-] [--base REF] [--dir D] [--top 20] [--json]
+                                where a change told a check to look away instead of repairing the finding: new
+                                directives (noqa, eslint-disable), skipped tests, `|| true`, steps commented out;
+                                reads the change since REF (HEAD), or a patch; exit 1 when any
   polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]
                                 which test leaves PATH behind (one by one), or which earlier test makes
                                 TEST fail (halving, about log2(n) runs); exit 1 found, 0 clean, 2 alone
@@ -1186,6 +1190,8 @@ def main(argv=None):
     p.add_argument("--no"); p.add_argument("--acts"); p.add_argument("--env", action="append", default=[]); p.add_argument("--cli", action="append", default=[])
     p.add_argument("--model", action="append", default=[]); p.add_argument("--only", nargs="+"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("quieted"); p.add_argument("patch", nargs="?"); p.add_argument("--base"); p.add_argument("--dir", default=".")
+    p.add_argument("--top", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
     p.add_argument("--mixed", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "pick", "record", "variant", "report", "catalog"])
@@ -1274,6 +1280,9 @@ def main(argv=None):
         if a.cmd == "badmodel":
             import badmodel
             return badmodel.run(a.test_cmd, a.yes, a.no, a.acts, a.env, a.cli, a.model, a.only, a.dir, a.timeout, a.json)
+        if a.cmd == "quieted":
+            import quieted
+            return quieted.main(a)
         if a.cmd == "invented":
             import invented
             return invented.run(a.paths, a.all, a.mixed, a.json)
