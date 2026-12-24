@@ -45,6 +45,13 @@ Testing:
 - Magnitude: major
 - Applied: `tw.py oldfail`, `scripts/oldwhy.py`, SKILL.md section 2
 
+### R-20261223-15 · 2026-12-23 · A silenced check looks like a repaired one
+- Summary: n8n lets old findings pass by baselines and allowlists, and has a review rule beside them: a shorter baseline can mean a repair or a check that was told to look away, and only the diff shows which. No command here looked for that. `quieted` reads the diff for directives, skipped tests, swallowed exit codes and steps commented out. A line that only moved, or had its directive before, does not count, nor does a conditional skip on a new test. Read by hand, one line per commit and kind: three sets of eight public repositories each, looked at once with the version of the moment, had 126 of 128, 94 of 103 and 76 of 83 right. After the faults found there were repaired, a fourth set of six had 82 of 87. Of 64 commits in the first three sets whose title says that they silence something in the code, the tests or the CI it found 33 at first and 52 after the repairs. The missed ones put the condition into a helper of their own, or left something out of a command.
+- Track: practice
+- Sources: https://github.com/n8n-io/n8n (its review rules on ratchets and allowlists; Sustainable Use License, so only the idea was used)
+- Magnitude: major
+- Applied: `tw.py quieted`, `scripts/quieted.py`, SKILL.md section 2
+
 ### R-20261223-12 · 2026-12-23 · Waits in tests: a deadline, not a number of tries
 - Summary: opencode, a large coding agent in TypeScript, writes down for its agents which tests failed on its own CI and why. A helper with 100 tries of 10 ms gave up on a slow Linux push, and a helper process with a fixed 50 ms pause raced its test. Their rules: a poll ends at a generous deadline in time and returns as soon as the state is there; the test, not a timer, lets the helper go on; no larger timeout, retry or skip to cover a sleep. `tw.py lint` told a poll with a deadline to "wait on a condition instead", which it already did, and saw neither `Bun.sleep` nor the counted tries. Not used: their list of Windows facts, and a rule for "took less than 500 ms", which is only a sentence in quality.md.
 - Track: practice
