@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.6.0
+  version: 0.6.1
 ---
 
 # testwright
@@ -44,7 +44,8 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 ## 4. Are the tests any good
 
-1. `TW lint <tests dir>` flags assertions that can never fail (`assert True`, `Assert.True(true)`, a value compared with itself), tests with no assertion, tests that assert only on mocks, truthy-only checks (`toBeTruthy()`), fixed sleeps, vague names (`test1`, `test_works`, `it('check')`), and Python objects built with their constructor skipped (`s = Service.__new__(Service); s.db = fake`), which pin private state.
+1. `TW lint <tests dir>` flags assertions that can never fail (`assert True`, `Assert.True(true)`, a value compared with itself), tests with no assertion, tests that assert only on mocks, truthy-only checks (`toBeTruthy()`), fixed sleeps, waits that give up after a few short tries (poll until a deadline of 10 s or more), vague names (`test1`, `test_works`, `it('check')`), and Python objects built with their constructor skipped (`s = Service.__new__(Service); s.db = fake`), which pin private state.
+   `lint` reads, it does not run. `TW idle --cmd "pytest tests"` runs the suite once and lists the assertions that never ran in tests that pass, with the reason: a loop over an empty list, a condition that is never true, an `except` without an exception, an early `return`, a function nobody calls, an `all()` over nothing. CHECKS NOTHING means that `idle` saw no check of that test run: make sure no helper in another file does it, then repair the test first, and expect it to turn red. Other stacks: [quality](../../references/quality.md).
 2. Mutation testing on changed code proves the tests catch breakage: [quality](../../references/quality.md) has Stryker.NET, StrykerJS and mutmut. Unity and Luau have no tool: make three to five hand mutants (flip a comparison, drop a call, off by one) in a worktree and confirm a test fails for each.
 3. `TW crap <src> --coverage coverage.json` ranks Python functions by CRAP (complexity times missing coverage; over 30 is complex and under-tested, test or split those first); `TW dupes <src>` lists near-duplicate functions worth one shared helper.
 4. Before claiming a new test works, break the code it covers once and watch it fail.
@@ -52,6 +53,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 
 6. A passing test can sit on a number nobody measured. `TW invented <src>` lists JavaScript, TypeScript and Python code that returns a random value as a latency, accuracy, coverage, count or health result: a stub left in production, green under any test that checks only a shape or a range. Replace each with a real measurement, or make the output itself say it is simulated; a comment in the source never reaches the caller. A clean run proves little (hard-coded numbers and unusual names pass), so for a metric that matters also change its input and check that the number moves.
 7. Code that asks a language model needs tests for the answers it should not get. `TW badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'` stands in for the model (Ollama, OpenAI, Anthropic, or `--cli claude`), answers empty, cut off, refusing, failing and so on, and lists what the program takes for a yes. What else such code lacks: [model-calls](../../references/model-calls.md).
+8. A check can pass because it checked nothing. For a command-line tool, run every option that sets a limit once through the command line with a value that must turn the verdict, and one mistyped option: it has to be refused. For a tool that compares, compare a thing with itself first. (L-025, L-027)
 
 ## 5. Legacy code without tests
 
