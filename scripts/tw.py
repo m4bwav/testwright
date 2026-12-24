@@ -11,7 +11,7 @@ Commands:
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
-  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, vague names,
+  lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, short waits, vague names,
                                 Python objects built with the constructor skipped
   plan [DIR]                    source files worth testing first: risk words times past fixes and changes
   perf --cmd CMD (--base REF [--setup CMD] | --against CMD) [--tolerance 10] [--max-runs 30] [--timeout 600]
@@ -19,6 +19,8 @@ Commands:
                                 the noise allows an answer; times CMD, or reads the metrics JSON it writes to {};
                                 exit 1 slower, 0 not, 2 unsure, with the number of runs that would settle it;
                                 --setup fetches what git ignores into the worktree, such as installed packages
+                                or links to them (mklink /J). Here and in newfail, shrink and bisect nothing is written
+                                or deleted through a link, unless a program in the background makes it meanwhile
   perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare the metrics JSON of one or more runs to a golden, append to a history file
   oldfail FILE... --cmd CMD [--base REF]
@@ -61,6 +63,8 @@ Commands:
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not;
                                 a test that has not ended after --timeout seconds is ended and has failed
+  idle --cmd "pytest tests" [--dir D] [--timeout 600] [--json]
+                                assertions that never ran in pytest tests that pass, and why; exit 1 when there are any
   weight [DIR] [--base REF] [--cap 400] [--share 50] [--top N] [--json]
                                 lines git tracks in tests, test support and implementation, and with
                                 --base the net test lines a change adds; advisory flags, exit 0
@@ -439,8 +443,6 @@ NEVER_FAIL = [
 ]
 # Fixed waits and vague test names. Technique adapted from github/awesome-copilot
 # instructions/qa-engineering-best-practices.instructions.md (MIT), written fresh.
-FIXED_WAIT = re.compile(r"(\btime\.sleep\(|Thread\.Sleep\(|await\s+Task\.Delay\(|\.waitForTimeout\(|\.wait_for_timeout\(|"
-                        r"new Promise\(\s*\(?\w*\)?\s*=>\s*setTimeout\()")
 VAGUE_WORDS = {"", "it", "works", "basic", "simple", "stuff", "thing", "things", "check", "run", "foo", "bar",
                "tmp", "temp", "example", "sample", "case", "all", "something", "misc", "new", "one"}
 TEST_NAME = re.compile(r"^\s*(?:def (test\w*)|(?:it|test)\s*\(\s*['\"`]([^'\"`]*)['\"`])")
@@ -463,17 +465,16 @@ def lint_file(path):
     text = Path(path).read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines()
     import noinit
+    import waits
     findings = noinit.find(text) if Path(path).suffix == ".py" else []
     for i, line in enumerate(lines, 1):
         for rx, why in NEVER_FAIL:
             if rx.search(line):
                 findings.append((i, why))
                 break
-        w = FIXED_WAIT.search(line)
-        if w and not re.search(r"['\"]", line[:w.start()]):  # not code inside a string
-            findings.append((i, "fixed sleep in a test; wait on a condition instead"))
         if vague_name(line):
             findings.append((i, "vague test name; say the scenario and the expected result"))
+    findings += waits.find(text, Path(path).suffix)
     # per-test blocks: no assertion at all, or only mock-call assertions with no real object
     starts = [i for i, l in enumerate(lines) if TEST_START.search(l)]
     starts.append(len(lines))
@@ -737,6 +738,7 @@ def _nf_run(cmd, cwd):
 
 def newfail(cmd, base, cwd, match, before, after, as_json):
     from collections import Counter
+    import shrink
     roots = []
     if before or after:
         if not (before and after) or cmd:
@@ -763,8 +765,7 @@ def newfail(cmd, base, cwd, match, before, after, as_json):
         try:
             b_rc, b_text = _nf_run(cmd, wt / rel)
         finally:
-            subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=root, capture_output=True)
-            shutil.rmtree(tmp, ignore_errors=True)
+            shrink.drop(tmp, wt, root)          # CMD may have linked a real folder into it
         a_rc, a_text = _nf_run(cmd, cwd)
         # longest first, so a subfolder root is replaced before its parent
         roots = sorted({p.as_posix() for p in (wt / rel, wt, cwd, root)}, key=len, reverse=True)
@@ -1153,6 +1154,8 @@ def main(argv=None):
     p = sub.add_parser("bisect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--good"); p.add_argument("--bad", default="HEAD")
     p.add_argument("--bring", nargs="+", default=[]); p.add_argument("--setup"); p.add_argument("--match"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("idle"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("suspect"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=8); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("weight"); p.add_argument("dir", nargs="?", default="."); p.add_argument("--base")
@@ -1237,6 +1240,9 @@ def main(argv=None):
         if a.cmd == "bisect":
             import guilty
             return guilty.main(a)
+        if a.cmd == "idle":
+            import idle
+            return idle.main(a)
         if a.cmd == "suspect":
             import suspect
             return suspect.main(a)

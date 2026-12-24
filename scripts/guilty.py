@@ -72,7 +72,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
     """The first commit from which `cmd` fails like it does at `bad`, as a dict"""
     tmp = Path(tempfile.mkdtemp(prefix="bisect-")).resolve()
     git, must = shrink.plumbing(tmp)
-    tree, kept, top, tried, said, code = tmp / "tree", tmp / "kept", None, {}, {}, None
+    tree, kept, top, tried, said, told, code = tmp / "tree", tmp / "kept", None, {}, {}, set(), None
     repo = Path(repo).resolve()
 
     def ask(*a):
@@ -86,18 +86,22 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
 
     def attempt(commit, limit):
         nonlocal code
+        links, back = shrink.aside(tree)
         must(tree, "checkout", "-q", "-f", "--detach", commit)
         git(tree, "clean", "-f", "-f", "-d", "-q")
         if not where.is_dir():
+            back()
             return "there is no folder %s" % where.name, None
         for path in bring:
             if (tree / path).is_dir():      # nothing of the old tests stays
                 shutil.rmtree(tree / path, ignore_errors=True)
         shutil.copytree(kept, tree, dirs_exist_ok=True)
+        back()
         if setup:
             out, code = shrink.run(setup, where, timeout, env)
             if code != 0:
                 return "the setup command failed: " + out, None
+        shrink.without(tree, links, told)
         out, code = shrink.run(cmd, where, limit, env)
         for path in (where.as_uri(), str(where), where.as_posix()):         # Node.js prints file:///...
             out = out.replace(path + os.sep, "").replace(path + "/", "")
@@ -191,9 +195,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         return dict(about(hi), clear=clear, failure=said[start], before=parent and about(parent), since=None if clear or since == hi else about(since),
                     runs=probe.runs, tried={c[:10]: tried[c] for c in tried}, brought=bring, shallow=ask("rev-parse", "--is-shallow-repository") == "true")
     finally:
-        if top:
-            git(top, "worktree", "remove", "--force", str(tree))
-        shutil.rmtree(tmp, ignore_errors=True)
+        shrink.drop(tmp, tree, top)
 
 
 def lines(r):

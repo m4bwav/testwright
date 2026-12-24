@@ -265,22 +265,39 @@ def spans(numbers):
     return ", ".join("%d-%d" % (a, b) if b > a else str(a) for a, b in out[:3]) + (", ..." if len(out) > 3 else "")
 
 
-def main(a):
+def record(cmd, root, timeout, plugins=(), also=None):
+    """Run cmd with the recorder. (tests, those without an end, seconds of the slowest, output, exit code, latest end);
+    `plugins` are more files for pytest to load as testwright_<name>, `also` reads what they left in the folder."""
     import shrink
-    root, d = Path(a.dir).resolve(), tempfile.mkdtemp()
+    d = tempfile.mkdtemp()
     try:
-        shutil.copy(__file__, Path(d) / (NAME + ".py"))
+        names = [NAME] + ["testwright_" + Path(p).stem for p in plugins]
+        for name, p in zip(names, [__file__, *plugins]):
+            shutil.copy(p, Path(d) / (name + ".py"))
         (Path(d) / "sitecustomize.py").write_text(SITE, encoding="utf-8")
         old = os.environ.get("PYTEST_ADDOPTS", "")
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(x for x in (d, os.environ.get("PYTHONPATH")) if x),
-                   PYTEST_ADDOPTS=("-p %s %s" % (NAME, old)).strip(), **{ENV: json.dumps([str(root), d, old])})
+                   PYTEST_ADDOPTS=" ".join(["-p " + n for n in names] + [old]).strip(), **{ENV: json.dumps([str(root), d, old])})
         env.pop("PYTEST_CURRENT_TEST", None)
-        end = time.time() + a.timeout
-        said, code = shrink.run(a.test_cmd, root, a.timeout, env)
-        late = code == "timeout"
+        end = time.time() + timeout
+        said, code = shrink.run(cmd, root, timeout, env)
         found, left, slowest = read(d)
+        if also:
+            also(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    return found, left, slowest, said, code, end
+
+
+def nothing(said):
+    return ("pytest ran without the recorder: tox and other wrappers drop the environment, so let --cmd call pytest itself"
+            if re.search(r"\b\d+ (passed|failed)\b[^;\n]* in [\d.]+s", said) else "the command ran no pytest test")
+
+
+def main(a):
+    root = Path(a.dir).resolve()
+    found, left, slowest, said, code, end = record(a.test_cmd, root, a.timeout)
+    late = code == "timeout"
     # When a long run is cut off, the running test may be as good as the others. Not when it takes three times as long as any of them.
     never = [t for t, when in left.items() if not late or end - when > 3 * slowest]
     for t in never:
@@ -295,9 +312,7 @@ def main(a):
                  " although all tests had ended: something they started kept on" if found else " before the first test began")
     if not rows:
         why = ("the failing tests ran no function of a source file in %s: they fail before that, or --dir should name another folder" % root if bad else
-               "no test failed" if found else
-               "pytest ran without the recorder: tox and other wrappers drop the environment, so let --cmd call pytest itself"
-               if re.search(r"\b\d+ (passed|failed)\b[^;\n]* in [\d.]+s", said) else "the command ran no pytest test")
+               "no test failed" if found else nothing(said))
         print("suspect: %s\n%s" % ("\n".join(x for x in (note, why) if x), said.strip()[-600:]), file=sys.stderr)
         return 2
     top = a.top if a.top > 0 else None
