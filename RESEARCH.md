@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261223-12 · 2026-12-23 · Waits in tests: a deadline, not a number of tries
+- Summary: opencode, a large coding agent in TypeScript, writes down for its agents which tests failed on its own CI and why. A helper with 100 tries of 10 ms gave up on a slow Linux push, and a helper process with a fixed 50 ms pause raced its test. Their rules: a poll ends at a generous deadline in time and returns as soon as the state is there; the test, not a timer, lets the helper go on; no larger timeout, retry or skip to cover a sleep. `tw.py lint` told a poll with a deadline to "wait on a condition instead", which it already did, and saw neither `Bun.sleep` nor the counted tries. Not used: their list of Windows facts, and a rule for "took less than 500 ms", which is only a sentence in quality.md.
+- Track: practice
+- Sources: https://github.com/anomalyco/opencode at 0ba8cb0 (MIT), `.opencode/skills/unit-tests/SKILL.md`, `.opencode/skills/tui-tests/SKILL.md`
+- Magnitude: minor
+- Applied: `tw.py lint`, `scripts/waits.py`, references/quality.md, SKILL.md section 4
+
 ### R-20261223-11 · 2026-12-23 · Did the assertion run at all?
 - Summary: Hardware verification has a name for a check that passes because its case never came up: vacuous. For `a implies b` the prover also has to show that `a` happens (YosysHQ application note 120, found through a list of chip design tools). Software tests have the same hole, known as rotten green tests: 294 of 19,905 tests in Pharo, 418 in 26 Java projects, 183 assertions in LLVM's Google Test suites. A 2021 study found them in Python projects as well (only its summary was read). Two Python tools look for them by reading the tests: falsegreen (MIT) and vacuous (MIT or Apache-2.0). By their own descriptions both report an assertion after a `return`, and falsegreen warns of any assertion inside an `if` or `for`. Neither runs the tests, so neither can say whether the loop was empty. They were not run here, so there is no comparison in numbers. Built new on the line recorder of `tw.py suspect`; the measurement is in quality.md.
 - Track: practice
