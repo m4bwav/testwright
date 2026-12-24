@@ -62,7 +62,7 @@ class Undo(unittest.TestCase):
 
     def test_killed_run_is_refused_then_restored(self):
         code = ("import os, sys; sys.path.insert(0, sys.argv.pop(1)); import tw\n"  # _exit: no finally block runs, as in a kill
-                "tw._run_cmd = lambda *a: os._exit(9) if b'bug' in open('a.txt', 'rb').read() else (0, [])\n"
+                "tw._run_cmd = lambda *a: os._exit(9) if b'bug' in open('a.txt', 'rb').read() else (0, [], '')\n"
                 "tw.main(sys.argv[1:])")
         r = subprocess.run([sys.executable, "-c", code, str(ROOT / "scripts"), "oldfail", "a.txt", "new.bin", "--cmd", "x"], cwd=self.d)
         self.assertEqual(r.returncode, 9)
