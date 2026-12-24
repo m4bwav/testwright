@@ -176,6 +176,144 @@ class Cli(unittest.TestCase):
             self.assertEqual(code, 1, out)
             self.assertIn(f"NEW FAILURE {label}", out)
 
+    def judge(self, before, after, ext=".json"):
+        """Exit code and output for two report texts (or dicts)."""
+        files = []
+        for side, text in (("new", after), ("old", before)):
+            p = Path(self.tmp.name) / f"{side}{ext}"
+            p.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+            files.append(str(p))
+        code, out, err = self.run_tw("parse", files[0], "--before", files[1])
+        return code, out + err
+
+    def jest(self, **files):
+        """a="t+ u-" -> /w/a/i.js with those tests; "!" -> it failed outside its tests, as Jest and Vitest write that."""
+        mark = {"+": "passed", "-": "failed", "~": "pending"}
+        return {"testResults": [{"name": f"/w/{f}/i.js", "message": "\n  Test suite failed to run\n\n    no ./nope\n" if "!" in spec else "",
+                                 "status": "failed" if set("!-") & set(spec) else "passed",
+                                 "assertionResults": [{"fullName": w[:-1], "title": w[:-1], "status": mark[w[-1]]} for w in spec.split() if w != "!"]}
+                                for f, spec in files.items()]}
+
+    def test_a_file_that_does_not_load_is_a_failure(self):
+        p = Path(self.tmp.name) / "one.json"
+        p.write_text(json.dumps(self.jest(a="t+", b="!")), encoding="utf-8")
+        code, out, _ = self.run_tw("parse", str(p))
+        self.assertEqual(code, 1)
+        self.assertIn("1 passed, 1 failed", out)
+        self.assertIn("FAIL i.js\n  /w/b/i.js: Test suite failed to run no ./nope", out)
+        for before, after, code, line in (
+                ({"a": "t+"}, {"a": "t+", "b": "!"}, 1, "NEW FAILURE i.js [b/i.js]"),
+                ({"a": "t+", "b": "u+"}, {"a": "t+", "b": "u+ !"}, 1, "NEW FAILURE i.js [b/i.js]"),  # an afterAll hook throws
+                ({"a": "t+", "b": "!"}, {"a": "t+", "b": "!"}, 0, "1 still failing"),
+                ({"a": "t+", "b": "!"}, {"a": "t+", "b": "u+"}, 0, "UNSURE i.js [b/i.js]"),  # repaired: which tests it held, nobody knows
+                ({"a": "t+", "b": "u+ !"}, {"a": "t+", "b": "u+"}, 0, "1 fixed"),
+                ({"a": "t+", "b": "!"}, {"a": "t+"}, 1, "GONE i.js [b/i.js] (was failing"),
+                ({"a": "t+", "b": "!"}, {"a": "t+", "b": "u~"}, 1, "NOT RUN i.js [b/i.js] (was failing)")):
+            got, out = self.judge(self.jest(**before), self.jest(**after))
+            self.assertEqual(got, code, (before, after, out))
+            self.assertIn(line, out)
+        for before, after, code in (("!", "t+", 0), ("t+", "!", 1)):  # the only file there is
+            self.assertEqual(self.judge(self.jest(a=before), self.jest(a=after))[0], code)
+        new = json.loads(json.dumps(self.jest(a="t+", b="u+")).replace("/w/", "C:\\\\ci\\\\"))  # another checkout
+        for name, spec, roots in (("old.json", self.jest(a="t+", b="!"), ()), ("new.json", new, ("--roots", "/w", "C:\\ci"))):
+            (Path(self.tmp.name) / name).write_text(json.dumps(spec), encoding="utf-8")
+        code, out, _ = self.run_tw("parse", str(Path(self.tmp.name) / "new.json"), "--before", str(Path(self.tmp.name) / "old.json"), *roots)
+        self.assertEqual((code, "1 fixed" in out), (0, True), out)
+        got, out = self.judge(self.jest(a="t- u+"), self.jest(a="t- u+"))  # a red test makes its suite red too: one failure, not two
+        self.assertEqual((got, "0 new failures, 0 gone, 0 no longer run, 1 still failing" in out), (0, True))
+
+    def test_a_file_without_tests_is_no_repair(self):
+        """Node reports a file in which no test ran (--test-only) as one green test. It hid nothing red, so it is GONE."""
+        def node(name):
+            return f'<testsuites><testcase classname="test" name="{name}" file="/w/a.test.js"/><testcase classname="test" name="k" file="/w/b.test.js"/></testsuites>'
+        code, out = self.judge(node("a.test.js"), node("t"), ".xml")
+        self.assertEqual((code, "GONE test.a.test.js [a.test.js] (was passing)" in out), (1, True), out)
+
+    def suites(self, *specs):
+        """"cart: t- u+" -> <testsuite name="cart"> with tests of one class name."""
+        body = ""
+        for name, spec in (s.split(":") for s in specs):
+            body += f"<testsuite name={quoteattr(name)}>" + "".join(
+                f'<testcase classname="c" name={quoteattr(t["name"])}>{BODY[t["status"]]}</testcase>' for t in tests(spec)) + "</testsuite>"
+        return f"<testsuites>{body}</testsuites>"
+
+    def test_the_suite_tells_twins_apart(self):
+        for before, after, code, line in (
+                (("a:t-", "b:t+"), ("a:t+", "b:t-"), 1, "NEW FAILURE c.t (suite b)"),
+                (("a:t-",), ("a:t+", "b:t-"), 1, "NEW FAILURE c.t (suite b)"),
+                (("a:t-", "b:t+"), ("b:t+", "d:t+"), 1, "GONE c.t (suite a) (was failing; moved? the same title is now c.t (suite d))"),
+                (("a:t-", "b:t+"), ("b:t+", "a:t-"), 0, "1 still failing"),
+                (("a:t-", "b:t+"), ("a:t+", "b:t+"), 0, "1 fixed")):
+            got, out = self.judge(self.suites(*before), self.suites(*after), ".xml")
+            self.assertEqual((got, line in out, "UNSURE" in out), (code, True, False), (before, after, out))
+
+    def test_a_suite_name_that_changes_every_run(self):
+        """unittest-xml-reporting puts the time of the run into the suite name; others put a browser version there."""
+        for before, after, code, line in (
+                (("a-0101:t+ u-",), ("a-0102:t+ u-",), 0, "1 still failing"),
+                (("a-0101:t+ u+", "b-0101:t+"), ("a-0102:t+ u+", "b-0102:t+"), 0, "0 new failures, 0 gone"),
+                (("a-0101:t-", "b-0101:t+"), ("b-0102:t+", "d-0102:t+"), 0, "UNSURE c.t: in suite a-0101 and b-0101 before, in b-0102 and d-0102 now"),
+                (("a-0101:t-", "b-0101:t+"), ("a-0102:t+", "b-0102:t-"), 0, "UNSURE c.t: "),  # it cannot know, and says so
+                (("a-0101:t+", "b-0101:t+"), ("a-0102:t+", "b-0102:t-"), 1, "NEW FAILURE c.t")):
+            got, out = self.judge(self.suites(*before), self.suites(*after), ".xml")
+            self.assertEqual((got, line in out), (code, True), (before, after, out))
+
+    def test_a_repaired_test_in_another_suite_is_named(self):
+        code, out = self.judge(self.suites("a:t-", "b:u+"), self.suites("b:u+", "d:t+"), ".xml")
+        self.assertEqual((code, "UNSURE c.t: " in out), (0, True), out)
+
+    def test_not_run_without_a_skipped_element(self):
+        """GoogleTest writes status="notrun" for a disabled test, CTest status="disabled", both without a child."""
+        def gtest(status):
+            return f'<testsuites><testsuite name="S"><testcase name="k" status="run" classname="S"/><testcase name="t" status="{status}" classname="S"/></testsuite></testsuites>'
+        for status in ("notrun", "disabled"):
+            code, out = self.judge(gtest("run"), gtest(status), ".xml")
+            self.assertEqual(code, 1, out)
+            self.assertIn("NOT RUN S.t (was passing)", out)
+            self.assertIn("1 passed, 0 failed, 1 skipped", out)
+            self.assertEqual(self.judge(gtest(status), gtest("run"), ".xml")[0], 0)
+
+    def mocha(self, spec, hook=False):
+        lists = {"passes": [], "failures": [], "pending": []}
+        for t in tests(spec):
+            lists[{"passed": "passes", "failed": "failures", "skipped": "pending"}[t["status"]]].append(
+                {"title": t["name"], "fullTitle": f"cart {t['name']}", "file": "/w/a.js", "duration": 5, "err": {"message": "boom"} if t["status"] == "failed" else {}})
+        if hook:
+            title = '"before all" hook for "t"'
+            lists["failures"].append({"title": title, "fullTitle": f"cart {title}", "file": "/w/a.js", "err": {"message": "no database"}})
+        return {"stats": {}, "tests": [], **lists}
+
+    def test_mocha_json(self):
+        p = Path(self.tmp.name) / "mocha.json"
+        p.write_text(json.dumps(self.mocha("t+ u- v~")), encoding="utf-8")
+        code, out, _ = self.run_tw("parse", str(p))
+        self.assertEqual(code, 1)
+        self.assertIn("mocha: 3 tests, 1 passed, 1 failed, 1 skipped", out)
+        self.assertIn("FAIL cart u\n  boom", out)
+        for before, after, hooks, code, line in (("t- u+", "t+ u+", (0, 0), 0, "1 fixed"), ("t- u+", "u+", (0, 0), 1, "GONE cart t [a.js] (was failing)"),
+                                                 ("t+ u+", "u+", (0, 1), 1, 'NEW FAILURE cart "before all" hook for "t" [a.js]'),
+                                                 ("u+", "t+ u+", (1, 0), 0, "1 fixed")):  # a hook is listed only when it fails
+            got, out = self.judge(self.mocha(before, hooks[0]), self.mocha(after, hooks[1]))
+            self.assertEqual((got, line in out), (code, True), out)
+        before, after = self.mocha("u+", True), self.mocha("u+")
+        before["passes"][0]["fullTitle"] = after["passes"][0]["fullTitle"] = "user u"
+        self.assertEqual(self.judge(before, after)[0], 1)  # the `describe` of the hook went away with its tests
+
+    def test_a_hook_in_mocha_junit_reporter(self):
+        def mocha(*titles):
+            return '<testsuites><testsuite file="/w/a.js">' + "".join(
+                f"<testcase classname={quoteattr(t)} name={quoteattr(f'{d} {t}')}>{BODY['failed'] if 'hook' in t else ''}</testcase>" for d, t in titles) + "</testsuite></testsuites>"
+        hook, other = ("cart", '"before all" hook for "t"'), ("user", "u")
+        for after, code in (((other, ("cart", "t")), 0), ((other,), 1), ((other, hook), 0)):
+            self.assertEqual(self.judge(mocha(other, hook), mocha(*after), ".xml")[0], code, after)
+
+    def test_json_of_another_kind_is_not_a_green_run(self):
+        p = Path(self.tmp.name) / "other.json"
+        p.write_text(json.dumps({"testsuites": [{"name": "S", "failures": 1}]}), encoding="utf-8")
+        code, _, err = self.run_tw("parse", str(p))
+        self.assertEqual(code, 2)
+        self.assertIn("other.json", err)
+
     def test_json_and_usage_errors(self):
         old, new = self.report("old.xml", "a+ b+"), self.report("new.xml", "a+ b~")
         code, out, _ = self.run_tw("parse", new, "--before", old, "--json")
