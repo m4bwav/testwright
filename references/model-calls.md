@@ -1,6 +1,7 @@
 # Code that asks a language model
 
 <!-- harvestwright: 2610.24545 https://arxiv.org/abs/2610.24545 tier - 2026-12-22 -->
+<!-- harvestwright: freehand-fake-model-server https://github.com/microsoft/FreeHand/blob/main/tests/fake_providers.py tier - 2026-12-25 -->
 
 A function that asks a model gets back whatever the model wrote. When the answer is empty, cut off or something else than asked for, nothing fails by itself, and the code around it carries on. In 496 such places in 40 agent systems most code checked something, and one place in twenty checked all that the rest of the program relied on ([arXiv 2610.24545](https://arxiv.org/abs/2610.24545)).
 
@@ -47,6 +48,16 @@ It stands in for the model, runs the command once per bad answer and lists the a
 - A server that asks a model: give it a command that starts the server and sends one request.
 
 Exit 1: at least one bad answer got through. Exit 2: not settled, because the program gave neither answer, never asked, or remembered an earlier reply.
+
+## A loop with tools needs a script of answers
+
+`badmodel` gives one answer per run. An agent that calls tools, reads the results and asks again needs a list of them. A small HTTP server in the test does that: answer n goes to request n, and every request is kept. The program runs unchanged, with its real client and its real streaming. microsoft/FreeHand tests its whole loop so, offline ([fakes.py](https://github.com/microsoft/FreeHand/blob/main/tests/fakes.py), [fake_providers.py](https://github.com/microsoft/FreeHand/blob/main/tests/fake_providers.py), MIT).
+
+- Compare the requests, not only the last output. The second request must hold the result of the tool that the first answer asked for, under the same call id, and nothing twice.
+- Let an answer be a function of the request where it depends on it (an id, a path made during the run).
+- When the script runs out, fail the test. A friendly last answer ends the loop and hides one request too many.
+- Put the faults between two good answers, where the loop already has work to lose: a stream that ends early without an error, HTTP 429 and 500, an empty answer after a tool call, two tool calls in one answer, a refusal beside a tool call. After each one check that no tool ran twice and that the number of tries has an end.
+- Set the usage numbers in the answers when the program counts tokens or stops at a budget.
 
 ## The repair
 

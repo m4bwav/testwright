@@ -2,6 +2,10 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## Unreleased
+
+- references/model-calls.md: how to test an agent loop offline with a scripted list of model answers. Reason: `badmodel` gives one answer per run, and nothing here said how to test a program that calls tools and asks again. Idea from the tests of microsoft/FreeHand.
+
 ## 0.6.1 (2026-12-23)
 
 - SKILL.md, section 4: a check can pass because it checked nothing. Run every option that sets a limit once through the command line with a value that must turn the verdict, try one mistyped option, and let a tool that compares compare a thing with itself first. Reason: three documented limits of a public tool had never worked while all its tests were green, and a comparison named a winner between a page and itself in 39% of the runs (L-025, L-027).
