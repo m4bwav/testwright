@@ -28,6 +28,7 @@ SHEETS = ("extra column", "columns moved", "column name twice")
 OWN = "twnote"                                                             # the column that a person added
 WORDS = re.compile(r"\b(?:error|\w+Error|fatal|bad|wrong|unable|denied|warn\w*|invalid|can(?:no|')t|could ?n[o']t|could not|unread\w*|corrupt\w*|damaged?|broken|not|missing|empty|no such|skip\w*|"
                    r"ignor\w*|fail\w*|expect\w*|unexpected|malformed|nothing|no|set aside|backup|recover\w*)\b", re.I)
+REFUSED = re.compile(r"\b(?:warn\w*|error|\w+Error|denied|unable|permission|locked|read-only|can(?:no|')t (?:be )?(?:open|read|writ|sav|access)\w*|could ?n[o']t|could not)\b", re.I)
 
 
 def text_of(raw):
@@ -188,8 +189,13 @@ def run(file, cmd, folder, only, timeout, as_json):
             if path.is_file():
                 path.chmod(stat.S_IREAD | stat.S_IWRITE)
             after = path.read_bytes() if path.is_file() else None
-            rest = [p.read_bytes() for p in home.rglob("*") if p.is_file() and p != path and not (root and (root / p.relative_to(home)).is_file()
-                    and (root / p.relative_to(home)).read_bytes() == p.read_bytes())]
+            rest = []                                                          # words of each file that may hold the old content now
+            for p in home.rglob("*"):
+                if p.is_file() and p != path:
+                    now, old = p.read_bytes(), root and root / p.relative_to(home)
+                    was = old.read_bytes() if old and old.is_file() else b""
+                    if now != was:                                             # a neighbour that was only updated held its words before
+                        rest.append(tokens(now) - (set() if now == data or data and data in now and data not in was else tokens(was)))
             return {"case": name, "code": code, "out": out, "bare": bare(out), "words": sorted(re.findall(r"\w+", out.replace(str(path), "").replace(str(home), ""))), "after": after, "rest": rest, "s": took}
         base = go("good", raw)
         if file.read_bytes() != raw:
@@ -214,13 +220,13 @@ def run(file, cmd, folder, only, timeout, as_json):
             if name in SHEETS and not said:                                       # only its numbers differ, and they are the point here
                 first = next((line for line in r["out"].splitlines() if line.strip() and line not in base["out"].splitlines()), first)
             gone = stay - tokens(r["after"]) if kind == "same" and r["after"] and not r["after"].startswith(data) else set()
-            aside = bool(gone) and gone <= set().union(*map(tokens, r["rest"]))
+            aside = bool(gone) and gone <= set().union(*r["rest"])
             alike = r["code"] == base["code"] and (r["bare"] == base["bare"] or not steady)
             wrong = misplaced(base["after"], again["after"], r["after"]) if r["code"] == base["code"] and name in SHEETS[:2] else None
             if name in SHEETS and base["words"] == again["words"]:                 # a table shown in the order of the file is the same answer, another number is not
                 alike = r["code"] == base["code"] and not collections.Counter(base["words"]) - collections.Counter(r["words"])
                 alike = alike or r["bare"] == base["bare"] and go("good", raw)["words"] != base["words"]          # a clock that went on
-            if was and keeps > .5 and share(was, r["after"]) < .5 and not (r["after"] or b"").startswith(data) and not any(share(was, b) > .5 for b in r["rest"]):
+            if was and keeps > .5 and share(was, r["after"]) < .5 and not (r["after"] or b"").startswith(data) and not any(len(was & words) > .5 * len(was) for words in r["rest"]):
                 verdict, why = "LOST", "the file held readable data, and the program wrote over it" if r["after"] is not None else "the program deleted it"
             elif gone and not aside:
                 verdict, why = "LOST", f"{len(gone)} of {len(stay)} words that it keeps from the good file are gone: " + ", ".join(sorted(gone)[:5])
@@ -242,7 +248,7 @@ def run(file, cmd, folder, only, timeout, as_json):
                 verdict, why = "trace" if kind == "held" or name == "missing" else "CRASH", (REASON.findall(r["out"]) or r["out"].strip().splitlines() or [f"exit code {r['code']}"])[-1]
             elif aside and not WORDS.search(new):
                 verdict, why = "quiet", "it began a new file and left the old content beside it, without a word"
-            elif kind != "damaged" and not alike and not (r["code"] and (WORDS.search(new) or name == SHEETS[2] and said and r["after"] == data)):
+            elif kind != "damaged" and not alike and not (kind == "held" and REFUSED.search(new)) and not (r["code"] and (WORDS.search(new) or name == SHEETS[2] and said and r["after"] == data)):
                 verdict, why = "OTHER", first
             elif kind == "damaged" and r["code"] == base["code"] and not WORDS.search(new) and not (data is None and r["after"]):
                 verdict, why = "quiet", "same answer as from the good file" if r["bare"] == base["bare"] else first
