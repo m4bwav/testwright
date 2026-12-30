@@ -2,6 +2,12 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.12.1 (2026-12-30)
+
+- `tw.py lint` finds more Python test objects that are built with their constructor skipped. `torch.nn.Module.__init__(x)`, or the `__init__` of any class that the imports show to be another one than the class that was built, no longer passes for the object's own constructor. Reason: it prepares the base class only, so the test sets the rest by hand and passes when the real constructor is broken. Of 62 such tests in sglang, PyTorch, verl and Spyder it finds 58, before 24. The rule comes from the test reviewer of [nanolize](https://github.com/NVlabs/nanolize) by NVIDIA.
+- A PyTorch suite that was clean before can get findings now. A class without a constructor of its own is flagged too, because the test file does not show that; the finding says so.
+- Writing to another object (`vars(other).update(...)`) no longer passes for a copy of it.
+
 ## 0.12.0 (2026-12-30)
 
 - New `tw.py soak (--server CMD --port N | --pid N) (--url URL... | --cmd CMD) [-n 1800]` (code in `scripts/soak.py`): asks a server the same thing many times and watches its open handles, threads and memory. LEAK still rises at the end, LEVELS OFF is a cache that filled, UNSURE is no pass, and the report names the smallest leak it could have seen. Memory is judged for Python only. Reason: R-20261230-3.
