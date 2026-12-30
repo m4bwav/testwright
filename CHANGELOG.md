@@ -2,6 +2,13 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.10.0 (2026-12-30)
+
+- `tw.py badfile` knows what a spreadsheet does to a CSV file: a column added, the columns in another order, a column name that stands twice. It tries them on every file whose first line names its columns. Reason: R-20261230-1. The two faults that cost a money tracker most were invisible to it: the file was emptied when its owner had added a column, and with the columns in another order an appended row went under the wrong names.
+- For these cases a table shown in the order of the file is the same answer, and another number is a different one. Elsewhere numbers are still passed over, as ids and times are.
+- Checked on a table of 50,000 rows and on pandas and Node programs before the release: 14 cases take 5 seconds.
+- references/quality.md, "Files that are damaged"; SKILL.md, section 4.
+
 ## 0.9.0 (2026-12-29)
 
 - New `tw.py badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]` (code in `scripts/badfile.py`): runs a command on damaged copies of a file it reads and looks at the answer and at the file afterwards. LOST: it wrote over data that was still readable, all of it or a few rows (a byte order mark that costs the first line). SPOILS: what it added cannot be read back. UNSAVED, OTHER, HANGS and CRASH speak for themselves. Reason: R-20261229-2. On 20 commands of 18 programs it found a project register that is replaced by an empty one after a cut or a changed encoding, and an account list whose new line is glued to the last one, both with exit code 0.

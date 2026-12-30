@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.9.0
+  version: 0.10.0
 ---
 
 # testwright
@@ -57,7 +57,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 8. A check can pass because it checked nothing. For a command-line tool, run every option that sets a limit once through the command line with a value that must turn the verdict, and one mistyped option: it has to be refused. For a tool that compares, compare a thing with itself first. (L-025, L-027)
 9. A test can also be lost: written down, and run by nothing. `TW lost <repo>` compares the Python tests that exist with what the commands of the CI workflows come to, without running them, and lists files missing from a list kept by hand, names defined twice, and classes or functions that the runner passes over. Run what it finds before you add it to CI: it may have been red for months. After a new test file, run it once more. What it cannot see: [quality](../../references/quality.md#tests-that-nothing-runs).
 10. Code that reads the output of another program needs one test for each way that program can fail, with its real answer saved as a fixture: not reachable, not prepared (no restore, no lockfile), readable only in part, nothing there to read. Each must read differently from "nothing found". (L-032)
-11. A program that keeps a file must survive finding it damaged. `TW badfile state.json --cmd "python app.py add {}"` runs it on 11 to 13 bad copies (cut off, empty, zero bytes, other encoding, read-only, locked; `--dir` for a whole folder) and names the ones that crash it or that it writes over: [quality](../../references/quality.md#files-that-are-damaged).
+11. A program that keeps a file must survive finding it damaged. `TW badfile state.json --cmd "python app.py add {}"` runs it on 11 to 14 bad copies (cut off, empty, other encoding, read-only, locked, and for a CSV file a column added, moved or named twice; `--dir` for a whole folder) and names the ones that crash it or that it writes over: [quality](../../references/quality.md#files-that-are-damaged).
 
 ## 5. Legacy code without tests
 
