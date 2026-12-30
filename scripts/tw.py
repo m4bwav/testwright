@@ -1128,11 +1128,11 @@ def _port_open(port):
     return False
 
 
-def _start_server(cmd):
+def _start_server(cmd, out=None):
     import subprocess
     if os.name == "nt":
-        return subprocess.Popen(cmd, shell=True, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-    return subprocess.Popen(cmd, shell=True, start_new_session=True)
+        return subprocess.Popen(cmd, shell=True, stdout=out, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(cmd, shell=True, stdout=out, start_new_session=True)
 
 
 def _kill_tree(proc):

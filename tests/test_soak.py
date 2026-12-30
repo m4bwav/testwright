@@ -6,8 +6,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import soak  # noqa: E402
@@ -25,9 +27,10 @@ class H(BaseHTTPRequestHandler):
         if kind == "cache" and asked[0] <= 60: kept.append(open(__file__))
         if kind == "threads":
             t = threading.Thread(target=threading.Event().wait, daemon=True); t.start()
+        if self.path == "/leak": kept.append(open(__file__))
         if kind == "dies" and asked[0] > 30: import os; os._exit(3)
         away = kind == "away"
-        self.send_response(500 if kind == "broken" else 302 if away else 200)
+        self.send_response(500 if kind == "broken" or self.path == "/bad" else 302 if away else 200)
         if away: self.send_header("Location", "http://example.invalid/")
         self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
 ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
@@ -59,11 +62,18 @@ class Judge(unittest.TestCase):
 
     def test_one_drop_does_not_hide_a_leak(self):
         mb = [round(v * 1048576) for v in (27.6, 27.8, 29.3, 29.9, 30.5, 31.1, 28.9, 29.4, 30.2)]  # keeps 1.5 KB a request
-        self.assertEqual(soak.judge(mb, soak.FLOOR["memory"]), "UNSURE")
-        self.assertEqual(soak.judge([239, 239, 239, 239, 239, 240, 241, 241, 242], 5), "STEADY")  # rises, but by nothing
+        self.assertEqual(soak.judge(mb, soak.FLOOR["memory"]), "LEAK")
+        kb = [22876, 22876, 22876, 23904, 23904, 24928, 21836, 21836, 22864]  # 1 KB a request, handed out 1 MB at a time
+        self.assertEqual(soak.judge([v * 1024 for v in kb], soak.FLOOR["memory"]), "UNSURE")
+        self.assertEqual(soak.judge([v * 1024 for v in (25168, 25168, 25168, 25168, 25168, 25168, 22144, 22144, 22144)],
+                                    soak.FLOOR["memory"]), "STEADY")
+
+    def test_garbage_is_no_leak(self):
+        mb = [round(v * 1048576) for v in (25.5, 28.3, 30.7, 27.3, 29.7, 26.6, 29.2, 30.8, 24.3)]  # reference cycles
+        self.assertEqual(soak.judge(mb, soak.FLOOR["memory"]), "LEVELS OFF")
 
     def report(self, program, memory, handles):
-        rows = [{"handles": h, "memory": m * 1048576, "threads": 1, "programs": 1, "program": program} for h, m in zip(handles, memory)]
+        rows = [{"handles": h, "memory": m * 1048576, "threads": 1, "programs": 1, "program": program, "others": []} for h, m in zip(handles, memory)]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             return soak.report(rows, 900, {}, False, False), out.getvalue()
@@ -112,6 +122,7 @@ class Soak(unittest.TestCase):
         self.assertEqual((code, v["handles"], v["threads"]), (0, "STEADY", "STEADY"), d)
         self.assertEqual((d["requests"], d["failed"]), (360, 0))
         self.assertTrue(d["program"].lower().startswith("python"), d["program"])  # not the shell around it
+        self.assertEqual(d["unseen_per_request"], {"handles": 0.0312, "memory": 6553.6, "threads": 0.0187})
 
     def test_open_files(self):
         code, v, d = self.verdicts("files")
@@ -139,6 +150,49 @@ class Soak(unittest.TestCase):
         self.assertIn("says nothing about the page you meant", out)
         code, out, _ = self.soak("broken", "--errors-ok", n=90)
         self.assertEqual(code, 0, out)
+        self.assertIn("Too small to see with -n 90: 0.125 handles, 25.60 KB or 0.075 threads", out)
+
+    def test_every_address_is_asked(self):
+        code, out, _ = self.soak("clean", *[x for i in range(8) for x in ("--url", f"http://127.0.0.1:PORT/{i}")],
+                                 "--url", "http://127.0.0.1:PORT/leak", "--json", n=360)
+        d = json.loads(out)
+        self.assertEqual(d["samples"][-1]["handles"] - d["samples"][0]["handles"], 32, d)  # 40 in each of 8 blocks, one in 10 of them
+        self.assertEqual((code, d["verdicts"]["handles"]["verdict"]), (1, "LEAK"))
+
+    def test_one_address_that_always_fails(self):
+        code, out, _ = self.soak("clean", "--url", "http://127.0.0.1:PORT/bad", n=90)
+        self.assertEqual(code, 2, out)
+        self.assertIn("/bad x45", out)
+        self.assertIn("says nothing about the page you meant", out)
+
+    def test_a_server_that_prints(self):
+        self.app.write_text(SERVER.replace("def log_message(self, *a): pass", "def log_message(self, *a): print('hello', flush=True)"),
+                            encoding="utf-8")
+        r = subprocess.run([sys.executable, str(Path(tw.__file__)), "soak", "--server", f'"{sys.executable}" "{self.app}" clean {(p := free_port())}',
+                            "--port", str(p), "--url", f"http://127.0.0.1:{p}/", "-n", "9", "--json"], capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout)["requests"], 9)
+        self.assertIn("hello", r.stderr)
+
+    def test_the_shell_is_not_counted(self):
+        table = {1: (0, 1, "cmd.exe"), 2: (1, 4, "python.exe"), 3: (2, 9, "node.exe")}
+        seen = {1: {"handles": 100, "memory": 7}, 2: {"handles": 10, "memory": 20}, 3: {"handles": 1, "memory": 500}}
+        with mock.patch.object(soak, "_processes", return_value=table), \
+                mock.patch.object(soak, "_windows" if sys.platform == "win32" else "_unix", side_effect=lambda pids: {p: dict(seen[p]) for p in pids}):
+            self.assertEqual(soak.sample(1), {"handles": 11, "memory": 20, "threads": 13, "programs": 2, "program": "python.exe",
+                                              "others": ["node.exe"]})
+            self.assertEqual(soak.sample(3)["program"], "node.exe")
+            table.pop(2)
+            self.assertEqual(soak.sample(1)["handles"], 100)  # a shell alone is the program
+
+    def test_a_process_that_is_gone(self):
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()
+        start = time.monotonic()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(tw.main(["soak", "--pid", str(p.pid), "--url", f"http://127.0.0.1:{free_port()}/", "-n", "900"]), 2)
+        self.assertIn("the server went away", err.getvalue())
+        self.assertLess(time.monotonic() - start, 30)
 
     def test_a_server_that_dies(self):
         code, out, err = self.soak("dies", n=90)
@@ -194,6 +248,8 @@ class Soak(unittest.TestCase):
                            (["--pid", "1", "--url", "http://example.com/"], "not this computer"),
                            (["--pid", "1", "--url", "file:///etc/passwd"], "full address"),
                            (["--pid", "1", "--url", "http://127.0.0.1:1/", "-n", "0"], "-n must be"),
+                           (["--pid", "1", "--url", "http://127.0.0.1:1/", "--url", "http://127.0.0.1:1/a", "-n", "17"], "for each --url"),
+                           (["--server", "x", "--port", "2", "--url", "http://127.0.0.1:1/"], "no --url goes to port 2"),
                            (["--pid", "1", "--url", "http://127.0.0.1:1/", "--timeout", "0"], "--timeout")):
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
