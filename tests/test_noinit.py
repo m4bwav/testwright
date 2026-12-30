@@ -9,7 +9,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 import noinit  # noqa: E402
 import tw  # noqa: E402
 
-HEAD = "import pytest\nimport app\nfrom app import S\n"
+HEAD = "import pytest\nimport torch\nimport app\nfrom app import S, Base\n"
 
 
 def lines(body):
@@ -52,6 +52,20 @@ class Flagged(unittest.TestCase):
         self.assertEqual(lines("class TestS:\n    def setUp(self):\n        self.s = S.__new__(S)\n"
                                "        Base.__init__(self.s)\n        self.s.db = 1\n"), [3])
 
+    def test_two_libraries_may_use_the_same_class_name(self):
+        self.assertEqual(lines("from other import S as TheirS\ndef test_a():\n    s = S.__new__(S)\n"
+                               "    TheirS.__init__(s)\n    s.db = 1\n"), [3])
+
+    def test_names_that_this_file_explains(self):
+        for named in ("Shop = app.S", "Shop: type = app.S", "from app import S as Shop", "import app.shop as sh; Shop = sh.S",
+                      "try:\n    from app import Shop\nexcept ImportError:\n    Shop = None"):
+            self.assertEqual(lines(f"{named}\ndef test_a():\n    s = Shop.__new__(Shop)\n    torch.nn.Module.__init__(s)\n"
+                                   "    s.db = 1\n"), [named.count("\n") + 3], named)
+        for torch in ("torch = pytest.importorskip('torch')", "from torch import nn", "nn = torch.nn"):
+            base = "nn.Module" if "nn" in torch else "torch.nn.Module"
+            self.assertEqual(lines(f"{torch}\ndef test_a():\n    s = S.__new__(S)\n    {base}.__init__(s)\n    s.db = 1\n"),
+                             [3], torch)
+
     def test_writing_to_another_object_is_no_copy(self):
         for write in ("vars(x).update(a=1)", "x.__dict__.update(a=1)", "x.__dict__['a'] = 1", "x.__dict__ = {}"):
             self.assertEqual(in_test("s = S.__new__(S)", "s.db = 1", write, "assert s.total(x) == 2"), [2], write)
@@ -75,6 +89,43 @@ class LeftAlone(unittest.TestCase):
         for made, init in (("cls", "app.S"), ("app.S", "cls")):
             self.assertEqual(in_test("Shop = app.S", "cls = Shop", f"s = {made}.__new__({made})",
                                      f"{init}.__init__(s, 3)", "s.name = 'x'"), [], made)
+
+    def test_a_name_that_this_file_does_not_explain(self):
+        own = "    s = {0}.__new__({0})\n    app.S.__init__(s, 3)\n    s.name = 'x'\n"
+        for head, cls in (("def test_a():\n    cls = getattr(app, 'S')\n", "cls"),
+                          ("try:\n    Shop = app.S\nexcept AttributeError:\n    Shop = app.Old\ndef test_a():\n", "Shop"),
+                          ("Shop: type = app.S\ndef test_a():\n", "Shop"),
+                          ("def test_a(cls):\n", "cls"), ("from app import *\ndef test_a():\n", "Shop"),
+                          ("def test_a():\n    global Shop\n    Shop = app.pick()\n", "Shop"),
+                          ("def test_a():\n    with app.patched() as cls:\n        pass\n", "cls")):
+            self.assertEqual(lines(head + own.format(cls)), [], head)
+        self.assertEqual(lines("def test_a():\n    for cls in (app.S, app.T):\n        s = cls.__new__(cls)\n"
+                               "        app.S.__init__(s, 3)\n        s.name = 'x'\n"), [])
+        self.assertEqual(lines("def outer():\n    cls = app.S\n    def test_a():\n        s = cls.__new__(cls)\n"
+                               "        app.S.__init__(s, 3)\n        s.name = 'x'\n"), [])
+        self.assertEqual(lines("class TestS:\n    cls = app.S\n    def test_a(self):\n"
+                               "        s = self.cls.__new__(self.cls)\n        app.S.__init__(s, 3)\n        s.name = 'x'\n"), [])
+        self.assertEqual(in_test("s = S.__new__(S)", "app.pick().__init__(s, 3)", "s.name = 'x'"), [])
+        self.assertEqual(in_test("s = S.__new__(S)", "Unknown.__init__(s, 3)", "s.name = 'x'"), [])
+
+    def test_one_package_may_export_a_class_twice(self):
+        for own in ("import app.models\n", "from app import models\n"):
+            self.assertEqual(lines(own + "def test_a():\n    s = S.__new__(S)\n    " + own.split()[-1]
+                                   + ".S.__init__(s, 3)\n    s.name = 'x'\n"), [], own)
+        self.assertEqual(lines("from .shop import S as Shop\ndef test_a():\n    s = S.__new__(S)\n    Shop.__init__(s, 3)\n"
+                               "    s.name = 'x'\n"), [])
+
+    def test_a_class_that_the_test_file_makes(self):
+        self.assertEqual(lines("class TestS:\n    class Part(torch.nn.Module):\n        pass\n    def test_a(self):\n"
+                               "        s = self.Part.__new__(self.Part)\n        torch.nn.Module.__init__(s)\n"
+                               "        s.k = 2\n        assert s.forward(3) == 6\n"), [])
+        self.assertEqual(lines("Sub = type('Sub', (S,), {})\ndef test_a():\n    s = Sub.__new__(Sub)\n    S.__init__(s, 3)\n"
+                               "    s.rate = 2\n    assert s.total() == 6\n"), [])
+
+    def test_a_copy_whose_state_is_read_first(self):
+        for state in ("state = x.__dict__.copy()", "state = vars(x)", "state = dict(x.__dict__)"):
+            self.assertEqual(in_test("x = S(2)", state, "y = S.__new__(S)", "torch.nn.Module.__init__(y)",
+                                     "y.__dict__.update(state)", "assert y.depth() == x.depth()"), [], state)
 
     def test_nothing_is_set_by_hand_after_the_base_class(self):
         self.assertEqual(in_test("s = S.__new__(S)", "Base.__init__(s, 3)", "assert s.level == 3"), [])

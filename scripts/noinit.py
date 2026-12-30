@@ -7,9 +7,12 @@ Reads the syntax tree only; nothing is imported or run.
 # harvestwright: nanolize https://github.com/NVlabs/nanolize tier - 2026-12-22
 import ast
 import builtins
+import collections
+import functools
 import warnings
 
-WHY = "object built with its constructor skipped (__new__); build it the way a user does"
+WHY = ("object built with its constructor skipped (__new__); build it the way a user does, unless its class has no "
+       "constructor of its own")
 REAL_INIT = {"__init__", "__setstate__"}
 FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -54,18 +57,60 @@ def _is(node, name):
     return isinstance(node, (ast.Name, ast.Attribute)) and ast.unparse(node) == name
 
 
-def _last(node):
-    """X for the class `X` or `app.X`, None for any other expression."""
-    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+def _bound(nodes):
+    """{name: [what it is bound to]} in one scope: an import path, the value of an assignment, or None for all else (a loop,
+    an argument, `with`, a class or function defined here)."""
+    values = {id(t): v for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) for t, v in _pairs(n)}
+    out = collections.defaultdict(list)
+    for n in nodes:
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                top = a.name.split(".")[0]
+                out[a.asname or top].append(a.name if a.asname else top)
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                out[a.asname or a.name].append(f"{'.' * n.level}{n.module or ''}.{a.name}")
+        elif isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            out[n.id].append(values.get(id(n)))
+        elif isinstance(n, ast.arg):
+            out[n.arg].append(None)
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            for name in n.names:
+                out[name].append(None)
+        elif isinstance(getattr(n, "name", None), str) and not isinstance(n, ast.alias):
+            out[n.name].append(None)
+    return out
 
 
-def _names(binds, cls):
-    """What the class is called here: after `cls = app.X` or `from app import X as cls` it is both cls and X."""
-    names = {_last(cls)}
-    for _, target, value in binds + binds[::-1]:  # both ways: `a = app.X; cls = a`
-        if isinstance(target, ast.Name) and _last(value) and names & {target.id, _last(value)}:
-            names |= {target.id, _last(value)}
-    return names
+def _paths(node, scopes, seen=()):
+    """The import paths node can stand for, {'app.X'} for `X` after `from app import X`; empty when the file does not tell."""
+    rest = ""
+    while isinstance(node, ast.Attribute):
+        node, rest = node.value, f".{node.attr}{rest}"
+    if (isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("importorskip", "import_module")
+            and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+        return {node.args[0].value + rest}
+    at = next((k for k, s in enumerate(scopes) if isinstance(node, ast.Name) and node.id in s), None)
+    if at is None or node.id in seen or len(seen) > 4:
+        return set()
+    out = set()
+    for value in scopes[at][node.id]:
+        if isinstance(value, ast.Constant):
+            continue  # `X = None` where the import failed
+        found = {value} if isinstance(value, str) else _paths(value, scopes[at:], (*seen, node.id)) if value else set()
+        if not found:
+            return set()
+        out |= found
+    return {p + rest for p in out}
+
+
+def _another(built, base):
+    """True when both are known and no two paths can be one class. A package may export a class at two places, and
+    `from .shop import X` can be any package."""
+    def one(p, q):
+        p, q = p.split("."), q.split(".")
+        return p[-1] == q[-1] and (p[0] == q[0] or not (p[0] and q[0]))
+    return bool(built and base) and not any(one(p, q) for p in built for q in base)
 
 
 def _expects_error(node):
@@ -85,21 +130,29 @@ def _written(nodes):
     return out
 
 
-def _used(nodes, name, classes):
-    """How the half-built object is used: 'init' (its constructor runs after all, or it takes over the state of
-    another object), 'state' or None. `classes` holds the names of its class. The __init__ of any other class, as in
-    `torch.nn.Module.__init__(x)`, is not its constructor, and writing to another object takes nothing over."""
-    state, written = False, _written(nodes)
+def _takes_over(nodes, name):
+    """The __dict__ or vars() of another object is read, not only written to: its state goes into this one."""
+    written = _written(nodes)
     for n in nodes:
         source = n.value if isinstance(n, ast.Attribute) and n.attr == "__dict__" else n.args[0] if (
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "vars" and n.args) else None
         if source is not None and not _is(source, name) and id(n) not in written:
-            return "init"
+            return True
+    return False
+
+
+def _used(nodes, name, another):
+    """How the half-built object is used: 'init' (its constructor runs after all, or it takes over the state of
+    another object), 'state' or None. `another(base)` tells whether base is surely not its class: the __init__ of such a
+    class, as in `torch.nn.Module.__init__(x)`, is not its constructor."""
+    if _takes_over(nodes, name):
+        return "init"
+    state = False
+    for n in nodes:
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
             on_it, first = _is(n.func.value, name), bool(n.args) and _is(n.args[0], name)
-            other = (n.func.attr == "__init__" and not _kind_of(n.func.value)
-                     and _last(n.func.value) not in classes | {None})
-            if n.func.attr in REAL_INIT and (on_it or first and not other):
+            if n.func.attr in REAL_INIT and (
+                    on_it or first and not (n.func.attr == "__init__" and another(n.func.value))):
                 return "init"
             state |= first and n.func.attr in ("__setattr__", "setattr")  # object's, or monkeypatch's
             state |= n.func.attr == "update" and _is(n.func.value, name + ".__dict__")
@@ -130,9 +183,20 @@ def find(text):
     every = list(ast.walk(tree))
     local = {n.name for n in every if isinstance(n, ast.ClassDef)}
     methods = {id(f): c for c in every if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, FUNCS)}
-    named = [(n, ast.Name(a.asname), ast.Name(a.name)) for n in every if isinstance(n, ast.ImportFrom)
-             for a in n.names if a.asname]
-    named += [(n, t, v) for n in tree.body if isinstance(n, ast.Assign) for t, v in _pairs(n)]
+
+    @functools.lru_cache(maxsize=None)
+    def bound(scope):
+        names = _bound(list(_own(scope)))
+        for g in (n for n in every if scope is tree and isinstance(n, ast.Global)):
+            for name in g.names:
+                names[name].append(None)
+        return names
+
+    @functools.lru_cache(maxsize=None)
+    def around(fn):
+        """fn and the functions it stands in, from the inside out."""
+        return [fn] + [f for f in every if isinstance(f, FUNCS) and f is not fn and f.lineno <= fn.lineno
+                       and f.end_lineno >= fn.end_lineno][::-1]
     out = set()
     for fn in (n for n in every if isinstance(n, FUNCS)):
         owner = methods.get(id(fn))
@@ -158,7 +222,12 @@ def find(text):
             scope = [m for m in nodes if n.lineno <= getattr(m, "lineno", 0) < end]
             if owner and name.startswith("self."):
                 scope = list(ast.walk(owner))
-            used = _used(scope, name, _names(named + binds, value.args[0]))
+
+            def another(base, fn=fn, name=name, cls=value.args[0]):
+                scopes = [bound(f) for f in around(fn) + [tree]]
+                return _another(_paths(cls, scopes), _paths(base, scopes)) and not any(
+                    _takes_over(list(_own(f)), name) for f in around(fn))  # a copy may read the state before __new__
+            used = _used(scope, name, another)
             if used is None and _answers(scope, lambda v: _is(v, name)):
                 used = "state"
             made.append((n.lineno, ast.unparse(value.args[0]), used))
