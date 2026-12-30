@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.9.0 (2026-12-29)
+
+- New `tw.py badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]` (code in `scripts/badfile.py`): runs a command on damaged copies of a file it reads and looks at the answer and at the file afterwards. LOST: it wrote over data that was still readable, all of it or a few rows (a byte order mark that costs the first line). SPOILS: what it added cannot be read back. UNSAVED, OTHER, HANGS and CRASH speak for themselves. Reason: R-20261229-2. On 20 commands of 18 programs it found a project register that is replaced by an empty one after a cut or a changed encoding, and an account list whose new line is glued to the last one, both with exit code 0.
+- SKILL.md, section 4; references/quality.md, "Files that are damaged"; references/bughunt.md: the CLI row names the command, and a hunt report says what was not looked at.
+
 ## 0.8.1 (2026-12-29)
 
 - `tw.py lost` reports NOT SEEN also for a file that the command itself names (`python -m unittest tests.test_a`): plain functions there, or a class `ShopTest` under `pytest tests/test_a.py`, were passed over in silence, as the mention counted as "somebody deals with it". It no longer prints `python tests/test_a.py` for a file that only pytest or unittest loads. Found while writing the wiki example; no new finding in 161 projects (R-20261229-1).

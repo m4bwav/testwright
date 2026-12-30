@@ -55,6 +55,7 @@ python scripts/tw.py shrink failing.json --cmd "python app.py {}"
 python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"
 python scripts/tw.py perf --cmd "python bench.py" --base origin/main
 python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'
+python scripts/tw.py badfile state.json --cmd "python app.py add {}"
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.
