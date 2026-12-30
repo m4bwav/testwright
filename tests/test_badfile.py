@@ -160,14 +160,20 @@ open(sys.argv[1], "w", encoding="utf-8").write("\\n".join(rows + ["zulu,26"]) + 
         (home / "app.py").write_text("import shutil, sys; shutil.copy(sys.argv[1], 'log.txt')\n" + FORGETS, encoding="utf-8")       # the backup of last time is replaced
         rows = self.go("", "--json", "--only", "cut off", "UTF-16", "--dir", str(home), file="items.json", cmd=f'"{sys.executable}" app.py items.json')[1]
         self.assertEqual([r["verdict"] for r in rows.values()], ["quiet", "quiet"])
+        (home / "log.txt").write_text(GOOD, encoding="utf-8", newline="\n")
+        (home / "app.py").write_text("import sys; t = open(sys.argv[1], encoding='utf-8', errors='replace').read(); open('log.txt', 'a', encoding='utf-8', newline='\\r\\n').write(t)\n"
+                                     + FORGETS, encoding="utf-8")       # kept as text at the end of a log, with other line ends
+        rows = self.go("", "--json", "--only", "cut off", "--dir", str(home), file="items.json", cmd=f'"{sys.executable}" app.py items.json')[1]
+        self.assertEqual(rows["cut off"]["verdict"], "quiet")
 
     def test_a_warning_about_a_locked_file_is_an_answer(self):
         app = """import json, sys
-try: d = json.loads(open(sys.argv[1], encoding="utf-8-sig").read()); print(len(d["items"]) > 0, "items")
+try: d = json.loads(open(sys.argv[1], encoding="utf-8-sig").read()); print(len(d["items"]) > 0, "items; error rate 1")
 except OSError as e: print(%s)
 except ValueError: sys.exit("cannot read it")
 """
-        for text, want in (("'warning: cannot read the list, went on without it'", "ok"), ("e", "ok"), ("'no items'", "OTHER")):
+        for text, want in (("'warning: cannot read the list, went on without it'", "ok"), ("e", "ok"), ("'no items'", "OTHER"),
+                           ("'no items; error rate 0'", "OTHER")):
             self.assertEqual(self.go(app % text, "--json", "--only", "no access")[1]["no access"]["verdict"], want, text)
 
     def test_a_folder_that_holds_the_file(self):

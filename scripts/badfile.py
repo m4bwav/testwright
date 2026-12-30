@@ -144,6 +144,17 @@ def bare(out):
     return NUMBER.sub("#", out).strip()
 
 
+def copied(data, now, was):
+    """Did this file gain the damaged bytes? A copy made as text has other line ends."""
+    data, now, was = (b.replace(b"\r\n", b"\n") for b in (data or b"", now, was))
+    return now == data or bool(data) and now.count(data) > was.count(data)
+
+
+def refused(new, usual):
+    """A word for a file that cannot be used, and not one that the program prints on a good day."""
+    return any(m.group().lower() not in usual.lower() for m in REFUSED.finditer(new))
+
+
 def run(file, cmd, folder, only, timeout, as_json):
     import shrink
     file = Path(file)
@@ -195,7 +206,7 @@ def run(file, cmd, folder, only, timeout, as_json):
                     now, old = p.read_bytes(), root and root / p.relative_to(home)
                     was = old.read_bytes() if old and old.is_file() else b""
                     if now != was:                                             # a neighbour that was only updated held its words before
-                        rest.append(tokens(now) - (set() if now == data or data and data in now and data not in was else tokens(was)))
+                        rest.append(tokens(now) - (set() if copied(data, now, was) else tokens(was)))
             return {"case": name, "code": code, "out": out, "bare": bare(out), "words": sorted(re.findall(r"\w+", out.replace(str(path), "").replace(str(home), ""))), "after": after, "rest": rest, "s": took}
         base = go("good", raw)
         if file.read_bytes() != raw:
@@ -248,7 +259,7 @@ def run(file, cmd, folder, only, timeout, as_json):
                 verdict, why = "trace" if kind == "held" or name == "missing" else "CRASH", (REASON.findall(r["out"]) or r["out"].strip().splitlines() or [f"exit code {r['code']}"])[-1]
             elif aside and not WORDS.search(new):
                 verdict, why = "quiet", "it began a new file and left the old content beside it, without a word"
-            elif kind != "damaged" and not alike and not (kind == "held" and REFUSED.search(new)) and not (r["code"] and (WORDS.search(new) or name == SHEETS[2] and said and r["after"] == data)):
+            elif kind != "damaged" and not alike and not (kind == "held" and refused(new, base["bare"])) and not (r["code"] and (WORDS.search(new) or name == SHEETS[2] and said and r["after"] == data)):
                 verdict, why = "OTHER", first
             elif kind == "damaged" and r["code"] == base["code"] and not WORDS.search(new) and not (data is None and r["after"]):
                 verdict, why = "quiet", "same answer as from the good file" if r["bare"] == base["bare"] else first

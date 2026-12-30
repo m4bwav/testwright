@@ -4,8 +4,8 @@ Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TE
 
 ## 0.10.1 (2026-12-30)
 
-- `tw.py badfile --dir`: a file in the folder that the program only updated no longer passes for a copy of the damaged one. When it shared more than half of the words, a cut file that was written over came out as `quiet` and not as LOST. Reason: L-034, found on a program that saves two JSON files in one command.
-- A warning with exit code 0 about a file that is locked or read-only is an answer now, not OTHER. "No items" about a locked file stays OTHER.
+- `tw.py badfile --dir`: a file in the folder that the program only updated no longer passes for a copy of the damaged one. When it shared more than half of the words, a cut file that was written over came out as `quiet` and not as LOST. A copy counts when it was made as text, with other line ends, or added to the end of a log. Reason: L-034, found on a program that saves two JSON files in one command.
+- A warning with exit code 0 about a file that is locked or read-only is an answer now, not OTHER, unless its words stand in the usual answer too ("error rate 0"). "No items" about a locked file stays OTHER.
 
 ## 0.10.0 (2026-12-30)
 
