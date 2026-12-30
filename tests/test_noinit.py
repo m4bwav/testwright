@@ -45,13 +45,30 @@ class Flagged(unittest.TestCase):
         self.assertEqual(in_test("a = S.__new__(S)", "a.x = 1", "b = S.__new__(S)", "b.x = 2", "assert a.add(b) == 3"),
                          [2, 4])
 
+    def test_the_constructor_of_another_class_is_not_its_own(self):
+        for init in ("torch.nn.Module.__init__(s)", "Base.__init__(s, 3)", "app.Base.__init__(s)"):
+            self.assertEqual(in_test("s = S.__new__(S)", init, "s.db = 1", "assert s.total() == 2"), [2], init)
+        self.assertEqual(in_test("cls = app.S", "s = cls.__new__(cls)", "Base.__init__(s)", "s.db = 1"), [3])
+        self.assertEqual(lines("class TestS:\n    def setUp(self):\n        self.s = S.__new__(S)\n"
+                               "        Base.__init__(self.s)\n        self.s.db = 1\n"), [3])
+
+    def test_writing_to_another_object_is_no_copy(self):
+        for write in ("vars(x).update(a=1)", "x.__dict__.update(a=1)", "x.__dict__['a'] = 1", "x.__dict__ = {}"):
+            self.assertEqual(in_test("s = S.__new__(S)", "s.db = 1", write, "assert s.total(x) == 2"), [2], write)
+
 
 class LeftAlone(unittest.TestCase):
     def test_the_constructor_runs_after_all(self):
-        for init in ("s.__init__(3)", "S.__init__(s, 3)", "s.__setstate__({})"):
+        for init in ("s.__init__(3)", "S.__init__(s, 3)", "s.__setstate__({})", "app.S.__init__(s, 3)",
+                     "type(s).__init__(s, 3)", "s.__class__.__init__(s, 3)", "Base.__setstate__(s, {})",
+                     "Base.__init__(s); S.__init__(s, 3)"):
             self.assertEqual(in_test("s = S.__new__(S)", init, "s.name = 'x'", "assert s.total() == 3"), [], init)
         self.assertEqual(in_test("s = S.__new__(S)", "assert isinstance(s, S)", "s = S(1)", "s.name = 'x'",
                                  "assert s.total() == 1"), [])
+        self.assertEqual(in_test("cls = app.S", "s = cls.__new__(cls)", "app.S.__init__(s, 3)", "s.name = 'x'"), [])
+
+    def test_nothing_is_set_by_hand_after_the_base_class(self):
+        self.assertEqual(in_test("s = S.__new__(S)", "Base.__init__(s, 3)", "assert s.level == 3"), [])
 
     def test_new_itself_is_under_test(self):
         self.assertEqual(in_test("a = S.__new__(S)", "b = S.__new__(S)", "assert a is b"), [])
@@ -73,7 +90,8 @@ class LeftAlone(unittest.TestCase):
     def test_a_copy_of_a_real_object(self):
         self.assertEqual(in_test("x = S(1)", "y = type(x).__new__(type(x))", "y.__dict__.update(x.__dict__)"), [])
         for copy in ("y.__dict__.update(x.__dict__)", "y.__dict__ = dict(vars(x))", "y.__dict__ = x.__dict__.copy()",
-                     "for k, v in x.__dict__.items(): setattr(y, k, v)"):
+                     "vars(y).update(vars(x))", "for k, v in x.__dict__.items(): setattr(y, k, v)",
+                     "y.__dict__.update(x.__dict__); x.__dict__.update(a=1); y.b = 2"):
             self.assertEqual(in_test("x = S(1)", "y = S.__new__(S)", copy, "assert x == y"), [], copy)
 
     def test_the_usual_deepcopy_of_a_fake(self):

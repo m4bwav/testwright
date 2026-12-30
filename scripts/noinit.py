@@ -54,24 +54,52 @@ def _is(node, name):
     return isinstance(node, (ast.Name, ast.Attribute)) and ast.unparse(node) == name
 
 
+def _last(node):
+    """X for the class `X` or `app.X`, None for any other expression."""
+    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+
+
+def _names(binds, cls):
+    """What the class is called in this function: after `cls = app.X` it is both cls and X."""
+    names = {_last(cls)}
+    for _, target, value in binds:
+        if isinstance(target, ast.Name) and _last(value) and names & {target.id, _last(value)}:
+            names |= {target.id, _last(value)}
+    return names
+
+
 def _expects_error(node):
     return isinstance(node, (ast.With, ast.AsyncWith)) and any(
         isinstance(i.context_expr, ast.Call) and ast.unparse(i.context_expr.func).split(".")[-1].startswith(
             ("raises", "assertRaises")) for i in node.items)
 
 
-def _used(nodes, name):
+def _written(nodes):
+    """Ids of what the nodes only write to: x in `x.update(...)` and `x[k] = v`, and x.a in `x.a = v`."""
+    out = set()
+    for n in nodes:
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "update":
+            out.add(id(n.func.value))
+        elif isinstance(getattr(n, "ctx", None), ast.Store):
+            out.add(id(n.value) if isinstance(n, ast.Subscript) else id(n))
+    return out
+
+
+def _used(nodes, name, classes):
     """How the half-built object is used: 'init' (its constructor runs after all, or it takes over the state of
-    another object), 'state' or None."""
-    state = False
+    another object), 'state' or None. `classes` holds the names of its class. The __init__ of any other class, as in
+    `torch.nn.Module.__init__(x)`, is not its constructor, and writing to another object takes nothing over."""
+    state, written = False, _written(nodes)
     for n in nodes:
         source = n.value if isinstance(n, ast.Attribute) and n.attr == "__dict__" else n.args[0] if (
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "vars" and n.args) else None
-        if source is not None and not _is(source, name):
+        if source is not None and not _is(source, name) and id(n) not in written:
             return "init"
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
             on_it, first = _is(n.func.value, name), bool(n.args) and _is(n.args[0], name)
-            if n.func.attr in REAL_INIT and (on_it or first):
+            other = (n.func.attr == "__init__" and not _kind_of(n.func.value)
+                     and _last(n.func.value) not in classes | {None})
+            if n.func.attr in REAL_INIT and (on_it or first and not other):
                 return "init"
             state |= first and n.func.attr in ("__setattr__", "setattr")  # object's, or monkeypatch's
             state |= n.func.attr == "update" and _is(n.func.value, name + ".__dict__")
@@ -127,7 +155,7 @@ def find(text):
             scope = [m for m in nodes if n.lineno <= getattr(m, "lineno", 0) < end]
             if owner and name.startswith("self."):
                 scope = list(ast.walk(owner))
-            used = _used(scope, name)
+            used = _used(scope, name, _names(binds, value.args[0]))
             if used is None and _answers(scope, lambda v: _is(v, name)):
                 used = "state"
             made.append((n.lineno, ast.unparse(value.args[0]), used))
