@@ -344,7 +344,8 @@ class Surroundings(Repo):
         for cmd, want in (("pytest tests/test_a.py::test_b[x-y] -k 'a or b'", ["tests/test_a.py"]), ('pytest "tests\\test_a.py" tests/', ["tests/test_a.py", "tests"]),
                           ("python app.py tests/data/x.json", ["tests/data/x.json"]), ("python new/repro.py . run/b.py nowhere.py", ["new/repro.py"]),
                           ('pytest "tests/test_a.py::test_b[f"""x]"', ["tests/test_a.py"]),
-                          ("npm run build && node -e 'it''s", []), (full + "/.venv/tool new", ["new"]), ("cmd /c pytest", [])):
+                          ("npm run build && node -e 'it''s", []), (full + "/.venv/tool new", ["new"]), ("python -m unittest tests.test_a.TestA.test_b", ["tests/test_a.py"]),
+                          ("python -m run.b", []), ("python -m new.repro", ["new/repro.py"]), ("cmd /c pytest", [])):
             self.assertEqual(guilty.brought(cmd, self.dir, self.dir, has, ignores), want, cmd)
         self.assertEqual(guilty.brought("pytest test_a.py", self.dir / "tests", self.dir, has, ignores), ["tests/test_a.py"])
         self.file("../tool.py", "")

@@ -91,6 +91,13 @@ Commands:
                                 stand in for the language model CMD asks (Ollama, OpenAI, Anthropic, or a program
                                 such as claude with --cli), answer badly 12 to 17 ways, and list the replies that
                                 it takes for a yes; exit 1 when any, 2 when its output is neither yes nor no
+  sometimes --cmd CMD [--runs 20] | sometimes --cmd CMD --base REF [--sure 5] [--runs 200] [--setup CMD]
+         [--match RE] [--keep FOLDER] [--dir D] [--timeout 600] [--json]
+                                a failure that comes and goes: how often, does the number of the run decide it (its
+                                PYTHONHASHSEED, and {run} in CMD), what do bad runs print and good ones never (exit 1 when
+                                it failed); with --base the old version and your files run in turn, until yours fails
+                                (1, not repaired) or the old one has failed 5 times and yours never (0, luck does that
+                                1 time in 32); 2 unsure
   badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]
                                 run CMD on damaged copies of a FILE it reads (cut off, empty, zero bytes, other
                                 encoding, read-only, locked): which crash it, hang it, or are written over
@@ -1260,6 +1267,9 @@ def main(argv=None):
     p.add_argument("--no"); p.add_argument("--acts"); p.add_argument("--env", action="append", default=[]); p.add_argument("--cli", action="append", default=[])
     p.add_argument("--model", action="append", default=[]); p.add_argument("--only", nargs="+"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("sometimes"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--base"); p.add_argument("--runs", type=int)
+    p.add_argument("--sure", type=int, default=5); p.add_argument("--match"); p.add_argument("--setup"); p.add_argument("--keep"); p.add_argument("--dir", default=".")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("badfile"); p.add_argument("file"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir")
     p.add_argument("--only", nargs="+"); p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("quieted"); p.add_argument("patch", nargs="?"); p.add_argument("--base"); p.add_argument("--dir", default=".")
@@ -1355,6 +1365,9 @@ def main(argv=None):
         if a.cmd == "spec":
             import spec
             return spec.run(a.targets, a.callers, a.json)
+        if a.cmd == "sometimes":
+            import sometimes
+            return sometimes.main(a.test_cmd, a.base, a.runs, a.sure, a.match, a.setup, a.keep, a.timeout, a.dir, a.json)
         if a.cmd == "badfile":
             import badfile
             return badfile.run(a.file, a.test_cmd, a.dir, a.only, a.timeout, a.json)

@@ -1,4 +1,6 @@
 # testwright repo handoff
+Status 2026-12-30: 0.11.0 adds `sometimes` for a failure that comes and goes: [quality.md](../references/quality.md#a-failure-that-comes-and-goes) has the method and its limits. Not covered: seeds of other languages than Python (give `{run}` to the command yourself), and a failure that needs load.
+
 Status 2026-12-30: 0.10.1 repairs two verdicts of `badfile`; 0.10.0 gives `badfile` (0.9.0) the cases of a CSV file that a spreadsheet changed: [quality.md](../references/quality.md#files-that-are-damaged). Not covered: a separator, a date or a leading zero that the spreadsheet changed on saving.
 
 Status 2026-12-29: 0.8.0 and 0.8.1 add `lost` (Python tests that nothing runs; [quality.md](../references/quality.md#tests-that-nothing-runs) has the measurements and what it cannot see). A second session checked it on 17 public projects, and made `cd` hold for the later lines of a step, tools behind `uvx --with X`, `pixi`, and variables with options.

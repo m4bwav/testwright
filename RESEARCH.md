@@ -38,6 +38,14 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261230-2 · 2026-12-30 · A failure that comes and goes
+- Summary: David J. Agans, *Debugging* (AMACOM, 2002), ch. 4 and 7: such a failure depends on something you do not control yet, so take control of what you can, record every run and compare the bad ones with the good ones; and a few good runs after a change prove nothing. Julia Evans, *The Pocket Guide to Debugging* (2022), names the same trap. The book has no numbers; the command adds them. Simulated with 20,000 draws for each rate: an unrepaired failure is called REPAIRED in 0.5 to 2.8% (rates 50% to 2%), while ten green runs pass it in 34.9% at a rate of 10% and in 59.9% at 5%. A true repair is recognised in 100% from 10% up, 97.5% at 5%, 37.3% at 2% with 200 runs. Held out, on repaired bugs of other projects: lark 51272c0 (order of a set, decided by the hash seed; REPAIRED after 13 runs), sqlglot 1fcaedc (failed in 8 of 30 runs, not decided by the seed because classes are hashed by their address; REPAIRED after 12 runs; two versions with the bug: NOT REPAIRED in run 1). penman 349f9ae and ChainConsumer 5be1a60: UNSURE, the failure never came here in 200 runs. These runs showed two mistakes: a test named with dots stayed behind, and an old version that failed every time for lack of the test counted as proof. Both repaired.
+- Not used: a trace buffer kept in the program, the check against a system that works (Agans, ch. 7 and 9). Johannes Kuhlmann, *The Book of Debugging*, covers what `bisect`, `suspect` and `hunt variant` do.
+- Track: practice
+- Sources: the books; lark, sqlglot, penman and ChainConsumer at the commits named
+- Magnitude: moderate
+- Applied: `tw.py sometimes`, `scripts/sometimes.py`, `scripts/guilty.py`, SKILL.md section 2, references/quality.md
+
 ### R-20261230-1 · 2026-12-30 · What a spreadsheet does to a CSV file
 - Summary: three more cases for `badfile` (see R-20261229-2), taken from faults found by hand in one of our own programs. Tuned on nine commands of that program: before its repair 7 LOST or SPOILS by an added or moved column, 3 of a name that stands twice (LOST, CRASH, OTHER); after the repair 27 of 27 ok. On 15 reading or converting commands (csvkit, sqlite, scripts) no false alarm except `git hash-object`, whose answer is the bytes. Held out, code frozen, 10 commands of 7 programs: a mapping file that a command rebuilt without the added column, a log of measurements that is appended to by position, and four that take the last of two equal names (csv-diff, sqlite-utils, and two of datawright). One OTHER was right behaviour: a program that compares two files reports the added column.
 - Track: practice

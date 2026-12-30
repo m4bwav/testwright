@@ -51,6 +51,9 @@ def brought(cmd, repo, top, has, ignores):
     out = []
     for word in (w.split("::")[0] for w in words):
         path = Path(os.path.abspath(repo / word))
+        if not path.exists() and re.fullmatch(r"\w+(\.\w+)+", word):       # python -m unittest tests.test_a.TestA.test_b
+            parts = word.split(".")
+            path = next((p for n in range(len(parts), 0, -1) if (p := Path(os.path.abspath(repo / "/".join(parts[:n]))).with_suffix(".py")).is_file()), path)
         path = next((p for p in (path, *(path.with_name(path.name + end) for end in (".exe", ".cmd") if os.name == "nt" and path.name)) if p.exists()), None)
         if not word or not path or path == repo:
             continue

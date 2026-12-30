@@ -2,6 +2,12 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.11.0 (2026-12-30)
+
+- New `tw.py sometimes --cmd CMD [--runs 20]` and `--base REF [--sure 5] [--runs 200] [--setup CMD]` (code in `scripts/sometimes.py`): a failure that comes and goes. Without `--base` it reports how often, whether the number of the run decides it (`PYTHONHASHSEED`, or `{run}` in the command), and what only the bad runs print. With `--base` the old version and yours run in turn: REPAIRED, NOT REPAIRED or UNSURE. Reason: R-20261230-2. A few green runs were our only proof of such a repair, and at one failure in ten runs ten of them are green 1 time in 3 with nothing repaired.
+- `tw.py bisect` takes a test along that the command names with dots (`python -m unittest tests.test_a.TestA.test_b`), as it does for a path. Found by `sometimes` on lark: the old version never failed in 200 runs, because it did not have the new test.
+- SKILL.md, section 2; references/quality.md, "A failure that comes and goes".
+
 ## 0.10.1 (2026-12-30)
 
 - `tw.py badfile --dir`: a file in the folder that the program only updated no longer passes for a copy of the damaged one. When it shared more than half of the words, a cut file that was written over came out as `quiet` and not as LOST. A copy counts when it was made as text, with other line ends, or added to the end of a log. Reason: L-034, found on a program that saves two JSON files in one command.
