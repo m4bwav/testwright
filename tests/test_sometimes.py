@@ -175,10 +175,35 @@ class Sometimes(Base):
         self.assertEqual((code, got["verdict"]), (0, "REPAIRED"))
         self.assertEqual(self.ask("--base", "HEAD", "--setup", "exit 4")[0], 2)
 
+    def test_build_output_that_setup_makes(self):
+        self.versions(BAD, GOOD, **{".gitignore": "dist/\n"})
+        self.file("dist/check.py", GOOD)
+        make = PY + " -c \"import os, shutil; os.mkdir('dist'); shutil.copy('check.py', 'dist')\""
+        code, got = self.ask("--base", "HEAD", "--setup", make, cmd=PY + " dist/check.py")
+        self.assertEqual((code, got["verdict"], got["brought"]), (0, "REPAIRED", []))
+        self.assertEqual(self.ask("--base", "HEAD", cmd=PY + " dist/check.py")[0], 2)
+        self.assertRegex(self.err, r"make build output with --setup\n$")
+
+    def test_a_python_of_the_project(self):
+        self.versions(BAD, GOOD, **{".gitignore": ".venv/\n"})
+        self.file(".venv/pyvenv.cfg", "")
+        self.file(".venv/bin/tool.py", "import runpy\nrunpy.run_path('check.py')\n")
+        code, got = self.ask("--base", "HEAD", cmd=f'{PY} "{self.dir.as_posix()}/.venv/bin/tool.py"')
+        self.assertEqual((code, got["verdict"]), (0, "REPAIRED"))
+
+    def test_both_fail_for_want_of_something(self):
+        self.versions("import nosuchmodule\n" + BAD, "import nosuchmodule\n" + GOOD)
+        code, got = self.ask("--base", "HEAD", as_json=False)
+        self.assertEqual(code, 1)
+        self.assertIn("both fail the same way", got)
+        self.file("check.py", "raise OSError('other')")
+        self.assertNotIn("both fail the same way", self.ask("--base", "HEAD", as_json=False)[1])
+
     def test_what_cannot_be_asked(self):
         self.versions(BAD, BAD)
-        for args in (["--runs", "1"], ["--base", "HEAD"], ["--base", "nowhere"], ["--sure", "2"], ["--timeout", "0"], ["--setup", "x"], ["--dir", str(self.dir / "gone")]):
+        for args in (["--runs", "1"], ["--base", "HEAD"], ["--base", "nowhere"], ["--sure", "2"], ["--timeout", "0"], ["--setup", "x"], ["--match", "("], ["--dir", str(self.dir / "gone")]):
             self.assertEqual(self.ask(*args)[0], 2, args)
+        self.assertEqual(self.ask(cmd=" ")[0], 2)
         self.file("check.py", GOOD)
         self.assertEqual(self.ask("--base", "HEAD", cmd=f'{PY} "{self.dir.as_posix()}/check.py"')[0], 2)
 

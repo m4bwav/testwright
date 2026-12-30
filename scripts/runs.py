@@ -76,6 +76,7 @@ def own_code(env, folder):
 
 def versus(cmd, against, base, setup, cwd, tolerance, most, timeout, as_json):
     """Run the new and the old version in turn until every metric is settled, or cannot be with `most` runs of each"""
+    import guilty
     import shrink
     import tw
     if not tolerance > 0:
@@ -85,7 +86,7 @@ def versus(cmd, against, base, setup, cwd, tolerance, most, timeout, as_json):
     if most < LEAST:
         raise ValueError(f"--max-runs must be {LEAST} or more")
     cwd = Path(cwd).resolve()
-    if base and any(x in cmd for x in (str(cwd), cwd.as_posix())):
+    if base and guilty.own_copy(cmd, cwd):
         raise ValueError("--cmd names the folder of the new version, so both would run the same code: give its paths relative to --dir")
     tmp, tree = Path(tempfile.mkdtemp(prefix="tw-perf-")), None
     out_file, env = tmp / "metrics.json", {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}     # both sides cache

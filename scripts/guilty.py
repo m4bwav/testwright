@@ -41,9 +41,19 @@ def _slash(path):
     return str(path).replace("\\", "/")
 
 
-def brought(cmd, repo, top, has, ignores):
+def own_copy(cmd, folder):
+    """Does `cmd` name this checkout by its full path, so that every version would run that same file? Tools may stay there: a .venv or
+    node_modules in the folder is the one place where the project's own Python or runner is."""
+    for m in re.finditer(re.escape(_slash(folder)) + r"(?![\w.-])([^\"'\s;|&<>]*)", _slash(cmd), re.I if os.name == "nt" else 0):
+        inside = Path(m[1].lstrip("/")).parts
+        if "node_modules" not in inside and not any(Path(folder, *inside[:n], "pyvenv.cfg").is_file() for n in range(1, len(inside))):
+            return True
+    return False
+
+
+def brought(cmd, repo, top, has, ignores, setup=None, extra=", or name it with --bring"):
     """What the command names and every checkout gets as it is now, as paths from `top`: tests, and what the bad version
-    does not have yet. has(path) and ignores(path) ask git about such a path."""
+    does not have yet. has(path) and ignores(path) ask git about such a path. What git ignores, `setup` may make: build output."""
     try:
         words = shlex.split(_slash(cmd))
     except ValueError:
@@ -61,9 +71,10 @@ def brought(cmd, repo, top, has, ignores):
         inside = _slash(path.relative_to(top)) if ours else ""
         known = ours and has(inside)
         if not known and (not ours or ignores(inside)):     # .venv/bin/python, node_modules/.bin/jest, ../tool.py
-            if full or path.is_dir():                       # a folder can be a mere word: `npm run build`
+            if full or path.is_dir() or ours and setup:     # a folder can be a mere word: `npm run build`
                 continue
-            raise ValueError("no checkout has %s, because git %s: give its full path, or name it with --bring" % (word, "ignores it" if ours else "does not know it"))
+            raise ValueError("no checkout has %s, because git %s: %s%s" % (word, "ignores it" if ours else "does not know it",
+                             "give the full path of a tool, make build output with --setup" if ours else "give its full path", extra))
         if full:
             raise ValueError("%s is a full path, so every version would run that same file: name it from --dir" % word)
         if not known or weight.classify(inside + "/x.py" if path.is_dir() else inside) in ("test", "support"):
@@ -149,7 +160,7 @@ def find(repo, cmd, bad="HEAD", good=None, bring=(), match=None, setup=None, tim
         where, start = tree / repo.relative_to(top), version(bad)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=checkout_path(where))
         bring = list(dict.fromkeys([*(_slash(os.path.relpath(os.path.abspath(repo / b), top)) for b in bring), *brought(
-            cmd, repo, top, lambda p: git(top, "cat-file", "-e", start + ":" + p)[0] == 0, lambda p: git(top, "check-ignore", "-q", p)[0] == 0)]))
+            cmd, repo, top, lambda p: git(top, "cat-file", "-e", start + ":" + p)[0] == 0, lambda p: git(top, "check-ignore", "-q", p)[0] == 0, setup)]))
         kept.mkdir()                        # a copy: what is edited during a long search changes nothing
         for path in bring:
             if path.startswith(".."):

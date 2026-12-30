@@ -6,6 +6,7 @@ Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TE
 
 - New `tw.py sometimes --cmd CMD [--runs 20]` and `--base REF [--sure 5] [--runs 200] [--setup CMD]` (code in `scripts/sometimes.py`): a failure that comes and goes. Without `--base` it reports how often, whether the number of the run decides it (`PYTHONHASHSEED`, or `{run}` in the command), and what only the bad runs print. With `--base` the old version and yours run in turn: REPAIRED, NOT REPAIRED or UNSURE. Reason: R-20261230-2. A few green runs were our only proof of such a repair, and at one failure in ten runs ten of them are green 1 time in 3 with nothing repaired.
 - `tw.py bisect` takes a test along that the command names with dots (`python -m unittest tests.test_a.TestA.test_b`), as it does for a path. Found by `sometimes` on lark: the old version never failed in 200 runs, because it did not have the new test.
+- `sometimes`, `perf` and `bisect` take the project's own Python or runner by its full path (`C:/x/.venv/Scripts/python`, `node_modules/.bin/jest`); before, the relative path was refused with the advice to give the full one, and `perf` refused that too. `bisect` and `sometimes` accept a command that runs ignored build output when `--setup` makes it (`node dist/main.js`). Found by the check of `sometimes` in fresh projects.
 - SKILL.md, section 2; references/quality.md, "A failure that comes and goes".
 
 ## 0.10.1 (2026-12-30)

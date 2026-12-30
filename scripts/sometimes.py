@@ -52,7 +52,10 @@ def telling(bad, good, roots):
 
 class Runner:
     def __init__(self, cmd, timeout, match):
-        self.cmd, self.timeout, self.match = cmd, timeout, re.compile(match, re.M) if match else None
+        try:
+            self.cmd, self.timeout, self.match = cmd, timeout, re.compile(match, re.M) if match else None
+        except re.error as e:
+            raise ValueError(f"--match {match}: {e}")
         self.keeps = None
         self.fixed = "PYTHONHASHSEED" in os.environ         # the user's own seed stays
 
@@ -189,7 +192,7 @@ def versus(runner, base, most, sure, setup, cwd, as_json, say):
             raise ValueError(f"nothing has changed since {base}, so both versions are the same")
         source = [f for f in changed + new_files if weight.classify(f) not in ("test", "support")]
         bring = [f for f in changed + new_files if f not in source and (top / f).is_file()] + guilty.brought(runner.cmd.replace("{run}", "1"), cwd, top, lambda p: git(top, "cat-file", "-e", ref + ":" + p)[0] == 0,
-                               lambda p: git(top, "check-ignore", "-q", p)[0] == 0) if source else []     # else the repair is in the test
+                               lambda p: git(top, "check-ignore", "-q", p)[0] == 0, setup, "") if source else []     # else the repair is in the test
         bring = list(dict.fromkeys(bring))
         must(top, "worktree", "add", "--detach", "-q", str(tree), ref)
         if not where.is_dir():
@@ -237,6 +240,8 @@ def versus(runner, base, most, sure, setup, cwd, as_json, say):
         print(f"REPAIRED: {was}, your files in none, run in turn. Luck does that 1 time in {2**k}. A failure in up to {left:.0%} of the runs could still be left")
     elif verdict == "NOT REPAIRED":
         print(f"NOT REPAIRED: your files failed in run {rounds}: {last}. {was}")
+        if k == rounds and len(grouped([(0, re.sub(r" at \S.* \d+$", "", w)) for w in (last, old[-1])])) == 1:     # the two folders differ
+            print("  both fail the same way each time so far: is something missing here (a package, a file), not only the repair?")
     elif k == rounds:
         print(f"UNSURE: {base} failed in all {rounds} runs, so this is no failure that comes and goes. Does the checkout lack something (--setup), or"
               " is another failure meant (--match)? For a failure that is always there use oldfail")
@@ -253,6 +258,7 @@ def versus(runner, base, most, sure, setup, cwd, as_json, say):
 
 
 def main(cmd, base=None, runs=None, sure=5, match=None, setup=None, keep=None, timeout=600, cwd=".", as_json=False):
+    import guilty
     runs = runs if runs is not None else 200 if base else 20
     if not 2 <= runs <= 100_000:
         raise ValueError("--runs must be 2 to 100000")
@@ -265,7 +271,9 @@ def main(cmd, base=None, runs=None, sure=5, match=None, setup=None, keep=None, t
     cwd = Path(cwd).resolve()
     if not cwd.is_dir():
         raise ValueError(f"no folder {cwd}")
-    if base and any(x in cmd for x in (str(cwd), cwd.as_posix())):
+    if not cmd.strip():
+        raise ValueError("--cmd is empty")
+    if base and guilty.own_copy(cmd, cwd):
         raise ValueError("--cmd names the folder of the new version, so both would run the same code: give its paths relative to --dir")
     runner = Runner(cmd, timeout, match)
     if keep:
