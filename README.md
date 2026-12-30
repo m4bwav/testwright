@@ -30,6 +30,8 @@ claude plugin marketplace add m4bwav/testwright
 claude plugin install testwright@testwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/testwright`.
+
 Or clone the repo and run `claude plugin marketplace add ./testwright` on the clone. Full docs: the [wiki](https://github.com/m4bwav/testwright/wiki).
 
 ## Use
