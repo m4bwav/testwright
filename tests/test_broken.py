@@ -1,12 +1,14 @@
 """tw.py broken: lines broken by hand, one at a time, in a copy"""
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
@@ -68,6 +70,18 @@ class Broken(unittest.TestCase):
         code, out, _ = self.broken("== limit\nshop.py\n-n < 12\n+n <= 12\n", cmd=PY + " new/more.py")
         self.assertEqual(code, 0, out)
 
+    def test_the_copy_is_your_folder_as_it_is_now_and_keeps_no_caches(self):
+        """An edit of the same size in the same second would run from the cached version of Python"""
+        self.file("gone.py", "")
+        self.git("add", ".")
+        self.git("commit", "-qm", "y")
+        (self.dir / "gone.py").unlink()
+        self.file("check.py", TEST + "import os\nassert not os.path.exists('gone.py')\nassert os.environ['PYTHONDONTWRITEBYTECODE'] == '1'\n")
+        with mock.patch.dict(os.environ):
+            os.environ.pop('PYTHONDONTWRITEBYTECODE', None)
+            code, out, err = self.broken(DOUBLE)
+        self.assertEqual(code, 0, out + err)
+
     def test_edits_that_would_prove_nothing_are_refused_before_any_run(self):
         for edit, why in ((LIMIT.replace("10", "11"), "0 times in shop.py: copy it"), ("== x\nshop.py\n-if n <\n+if n >\n", "2 times in shop.py: give more"),
                           ("== x\nshop.py\n-n * 2\n+n * 2\n", "changes nothing"), ("== x\nno.py\n-a\n", "no.py is not there"),
@@ -112,6 +126,14 @@ class Broken(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("nothing broken yet", json.loads(out)["never_ended"])
 
+    def test_a_line_that_does_not_build_is_not_caught(self):
+        """Python is looked at before the run, other languages only show it in what their compiler says"""
+        self.file("check.py", TEST.replace("assert shop.price(3) == 6", "if shop.price(3) != 6:\n    print('ok')\n    raise SystemExit('shop.cs(5,9): error CS1525: Invalid term')"))
+        code, out, _ = self.broken(DOUBLE)
+        self.assertEqual(code, 2)
+        self.assertIn("NO BUILD twice the price (shop.py:5), so no test saw it: shop.cs(5,9): error CS1525: Invalid term\n0 of 1 caught", out)
+        self.assertEqual(self.broken(DOUBLE + LIMIT)[0], 1)
+
     def test_setup_subfolder_windows_lines_and_two_places(self):
         self.file(".gitignore", "deps.py\n")
         self.file("pkg/src/calc.py", "import deps\r\nA = 1\r\nB = 2\r\n\r\n\r\ndef f():\r\n    return A + B + deps.C\r\n")
@@ -119,6 +141,7 @@ class Broken(unittest.TestCase):
         cmd, setup = PY + " check.py", PY + " -c \"open('deps.py', 'w').write('C = 3')\""
         edits = "== both\nsrc/calc.py\n-A = 1\n-B = 2\n+A = 2\n+B = 1\n== sum\nsrc/calc.py\n-A = 1\n+A = 5\n-B + deps\n+0 + deps\n"
         self.assertIn("fetch or link them with --setup", self.broken(edits, cmd=cmd, at=self.dir / "pkg")[2])
+        self.assertIn("--setup ended with 3", self.broken(edits, "--setup", "exit 3", cmd=cmd, at=self.dir / "pkg")[2])
         code, out, _ = self.broken(edits, "--setup", setup, cmd=cmd, at=self.dir / "pkg")
         self.assertEqual(code, 1, out)
         self.assertIn("MISSED  both (src/calc.py:2)", out)

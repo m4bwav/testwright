@@ -15,12 +15,15 @@ The file with the edits, `-` what stands there now (it must be there exactly onc
 """
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
 from pathlib import Path
 
 GARBAGE = b"((( broken on purpose \x01 >>>\n"
+# What compilers and bundlers say. SyntaxError is not here: a test may meet one at run time, from JSON.parse for instance
+NO_BUILD = re.compile(r"\berror (?:CS|TS|FS|BC)\d+|\berror\[E\d+\]|\[build failed\]|COMPILATION ERROR|Transform failed with|encountered an unexpected token")
 
 
 def read_edits(text):
@@ -157,26 +160,29 @@ def run(edits_file, cmd, setup, cwd, timeout, as_json):
 
         for name, files, at in ready:
             out, code = once(files)
-            why = f"it had not ended after {limit:.0f} s" if code == "timeout" else shrink.signature(code, out)[3][:160] if code else ""
-            rows.append({"name": name, "at": at, "caught": bool(code), "by": why, "files": files})
-            say(f"caught  {name}: {why}" if code else f"MISSED  {name} ({at})")
-        seen = {p for r in rows if r["caught"] for p in r["files"]}
+            unbuilt = code and code != "timeout" and next((line for line in out.splitlines() if NO_BUILD.search(line)), None)
+            why = (f"it had not ended after {limit:.0f} s" if code == "timeout" else " ".join((unbuilt or shrink.signature(code, out)[3] or tail(out)).split())[:160]) if code else ""
+            rows.append({"name": name, "at": at, "caught": bool(code) and not unbuilt, "built": not unbuilt, "by": why, "files": files})
+            say(f"NO BUILD {name} ({at}), so no test saw it: {why}" if unbuilt else f"caught  {name}: {why}" if code else f"MISSED  {name} ({at})")
+        seen = {p for r in rows if r["caught"] or not r["built"] for p in r["files"]}
         unread = sorted(p for p in {p for r in rows if not r["caught"] for p in r["files"]} - seen if not once({p: GARBAGE})[1])
         for r in rows:
             files = r.pop("files")
-            r["unread"] = not r["caught"] and all(p in unread for p in files)
+            r["unread"] = r["built"] and not r["caught"] and all(p in unread for p in files)
         red = bool(seen) and shrink.run(cmd, where, limit, env)[1]
     finally:
         shrink.drop(tmp, tree, cwd)
     unread = [p.relative_to(where).as_posix() if where in p.parents else str(p) for p in unread]
-    missed = [r for r in rows if not r["caught"]]
+    missed, caught = [r for r in rows if not r["caught"] and r["built"]], sum(r["caught"] for r in rows)
     if as_json:
-        print(json.dumps({"edits": rows, "caught": len(rows) - len(missed), "missed": len(missed), "unread": unread, "red_afterwards": bool(red)}, indent=2))
+        print(json.dumps({"edits": rows, "caught": caught, "missed": len(missed), "unread": unread, "red_afterwards": bool(red)}, indent=2))
     else:
-        print(f"{len(rows) - len(missed)} of {len(rows)} caught")
+        print(f"{caught} of {len(rows)} caught")
         for name in unread:
             print(f"NOT READ {name}: the command passes even with nonsense in it. Either no test loads this file, or it runs another copy "
                   "(an installed package, a build made earlier, a path outside)")
         if red:
             print("NO ANSWER: with everything put back the tests fail now. A broken line left something behind, or they are flaky, so 'caught' means nothing here")
-    return 2 if red or missed and all(r["unread"] for r in missed) else 1 if missed else 0
+    if red or missed and all(r["unread"] for r in missed):
+        return 2
+    return 1 if missed else 0 if caught == len(rows) else 2

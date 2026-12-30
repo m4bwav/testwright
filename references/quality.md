@@ -6,7 +6,16 @@
    - JS/TS: `npx stryker run --incremental` (StrykerJS).
    - Python: `mutmut run`, then `mutmut results` (v3 changed its config; read `mutmut --help`; it runs on Windows too, and `mutmut browse` shows survivors).
    Check flags with each tool's `--help` first. Report the mutation score and every surviving mutant in risky code, then write the test that kills it. Line coverage cannot stand in for this: in eight industrial repositories with agent-written tests, some files with full line coverage killed no mutant, and up to 30% of assertions only checked that a value was there (https://arxiv.org/abs/2612.22284).
-3. Unity and Luau: three to five hand mutants in a worktree; each must turn a test red.
+3. No tool for the stack, or a few rules that matter more than a score: lines broken by hand. `TW broken edits.txt --cmd "<tests>" [--setup CMD]` runs the tests once for each, in a temporary worktree with your uncommitted changes. The list is plain text, nothing in it is escaped:
+
+   ```
+   == the limit itself counts
+   src/shop.py
+   -    if n < 10:
+   +    if n <= 10:
+   ```
+
+   The text after `-` may be part of a line and must be in the file exactly once. MISSED is a rule that no test holds: write the test, then run the list again. An edit that nobody could notice (the same behaviour in other words) is MISSED too; take it out of the list. NOT READ means that the command passes even with nonsense in that file, so it runs another copy or no test loads it. Unity: by hand in a worktree, because a copy without `Library` imports everything again.
 4. Flaky tests fail then pass on rerun. Report each with its rerun count, find the cause (time, order, shared state, network, unseeded random, async wait), and quarantine only with a tag the owner can see.
    - Red on one branch only, or on every rerun: that is a regression, not a flake.
    - A real wait ends when the state is there and gives up at a deadline in time, 10 s or more. 100 tries of 10 ms are a budget of one second that nobody wrote down, and a busy runner uses it up. Wait for every state the test asserts afterwards.

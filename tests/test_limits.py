@@ -134,9 +134,9 @@ class Limits(unittest.TestCase):
         self.assertIn("written no report", said)
         self.assertIn("tw.py suspect", said)
         (self.dir / "test_a.py").write_text("def test_ok():\n    pass\n\n\ndef test_bad():\n    assert 0\n")
-        code, out, err = self.tw("run", str(self.dir), "--reruns", "1", "--json")
-        self.assertEqual((code, err), (1, ""))
-        self.assertEqual({k: json.loads(out)[k] for k in ("passed", "failed", "flaky")}, {"passed": 1, "failed": 1, "flaky": []})      # one JSON object, no runner output
+        r = subprocess.run([sys.executable, str(HERE.parent / "scripts/tw.py"), "run", str(self.dir), "--reruns", "1", "--json"], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stderr), (1, ""))
+        self.assertEqual({k: json.loads(r.stdout)[k] for k in ("passed", "failed", "flaky")}, {"passed": 1, "failed": 1, "flaky": []})      # one JSON object, no runner output
 
     def test_run_keeps_what_was_reported_before_the_end(self):
         xml = '<testsuites><testsuite name="s"><testcase classname="c" name="done" time="1"/></testsuite></testsuites>'
@@ -148,6 +148,28 @@ class Limits(unittest.TestCase):
         got = json.loads(out)
         self.assertEqual((code, got["total"], got["passed"]), (3, 1, 1), err)
         self.assertIn("only those that had reported", got["never_ended"])
+
+    def test_a_rerun_that_never_ends(self):
+        """What it had not reported stays failed, and the user hears why"""
+        xml = '<testsuites><testsuite name="s"><testcase classname="c" name="bad" time="1"><failure message="no"/></testcase></testsuite></testsuites>'
+        (self.dir / "runner.py").write_text("import os, sys, time\nif os.path.exists('again'):\n    time.sleep(40)\nopen('again', 'w').close()\n"
+                                            "open(sys.argv[1] + '.xml', 'w').write('''%s''')\n" % xml)
+        old, tw.detect = tw.detect, lambda root: [{"stack": "own", "cmd": PY + " runner.py tw-results"}]
+        self.addCleanup(setattr, tw, "detect", old)
+        code, out, err = self.tw("run", str(self.dir), "--timeout", "4", "--reruns", "1", "--json")
+        got = json.loads(out)
+        self.assertEqual((code, got["failed"], got["flaky"]), (1, 1, []))
+        self.assertIn("a rerun had not ended after 4 s", err)
+
+    @unittest.skipUnless(os.name == "nt", "only the process group of the server is ended there")
+    def test_serve_ends_what_lost_its_parent(self):
+        with __import__("socket").socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        (self.dir / "server.py").write_text("import subprocess, sys\n" + self.hang.splitlines()[1] + "\nimport http.server\nhttp.server.test(port=%s, bind='127.0.0.1')\n" % port)
+        code, _, err = self.tw("serve", "--server", PY + " " + (self.dir / "server.py").as_posix(), "--port", port, "--", sys.executable, "-c", "import time; time.sleep(1.5)")
+        self.assertEqual(code, 0, err)
+        self.hung(1)
 
     @unittest.skipUnless(os.name == "nt", "elsewhere a killed program cannot take the others along")
     def test_serve_leaves_nothing_when_it_is_killed(self):
