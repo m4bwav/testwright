@@ -71,6 +71,34 @@ Ten green runs prove no repair. When a test fails in one run of ten, ten runs of
 
 It takes about five times the runs between two failures, for each version: 50 at one in ten, 250 at one in fifty (`--runs`, 200 at most by default). In a simulation of 20,000 draws an untouched bug came out as REPAIRED in 0.5 to 2.8%, and a repair was recognised every time at one in ten, in 97% at one in twenty and in 37% at one in fifty. **Rarer is not caught for sure:** a failure brought from one in ten to one in thirty still came out as REPAIRED in 26%, to one in a hundred in 62%. The report says how often a failure could still come. So find the cause first; a green verdict is no replacement for knowing it.
 
+## A server that runs for weeks
+
+`TW soak (--server CMD --port N | --pid N) --url URL [-n 1800]` asks a server the same thing many times. After a warm-up come eight equal blocks, with a sample after each: open handles, threads and private memory of the server and the programs it started, without the shell around it. Two readings, before and after, cannot tell a cache from a leak. The course can: a cache rises and stops, a leak rises to the end. More than one `--url` is asked in turn. A page that needs a sign-in or a POST: `--cmd "python ask.py"` runs your own script once for each request.
+
+- LEAK: the second half rose in nearly every block, and at half the pace of the first or more. The report gives the rate for each request: close to 1 handle is a file or connection opened in the handler and never closed; 0.05 is one that is lost on a rare path, so ask that path alone.
+- LEVELS OFF: it filled up. A cache still fills when its limit is not reached by about two thirds of the requests, and so do sessions that expire after a minute in a run of half a minute. Both read as LEAK, and so does a cache that is emptied whole and fills again: run past several rounds of it with `-n`.
+- UNSURE: it rose, but too unevenly. Run it longer.
+- STEADY: less than 5 handles, 3 threads or 256 KB in the second half. A small leak hides below that, also beside a cache that LEVELS OFF, so the report ends with the smallest one it could have seen, for each request to one page. A run in which even one handle for each request would not show gives no verdict (exit 2). With 1,800 requests that is one handle in 160 requests and, because Python takes memory by the megabyte, 1.3 KB for each request. Four times the requests show a quarter of it.
+- When more than half of the requests to a page fail, the run is no pass: it measured the error page. That is worth a run of its own (`--errors-ok`), since error paths forget to close things more often.
+
+How far to trust it. On 17 servers it had not seen (14 in Python, 3 in Node, 3,600 requests each, made and labelled by a second agent) handles and threads were right every time, and the memory of the Python programs in 9 of 11, with UNSURE for the other two. No leak passed and nothing clean was called a leak; comparing the first with the last sample was wrong on three of the 17. **Memory of anything but Python is shown and NOT JUDGED.** Node, Java, .NET and Go free memory when they like. A small Node server that keeps nothing swung between 30 and 64 MB and came out as a leak in some runs, longer runs and a small heap limit did not cure it, and a small true leak hid in the same noise. Ask the program itself: Node with `--expose-gc`, then `gc()` and `process.memoryUsage().heapUsed` after each block; the other runtimes have the same. Not seen either: a leak that needs many callers at once (it asks one request at a time), one in a database or another service, and growth of files on the disk. With `--pid` it cannot tell whether that process is the one that answers.
+
+## Looked at, then written, by two threads
+
+`if key not in cache: cache[key] = load()` is right with one thread. With two, both can look before either writes. No command here searches for it, on purpose: a trial over 39 files of threaded Python named five places, and the four that were read were harmless, because both threads store the same value. The places that matter are those where the second writer does damage: a counter, a balance, "create the row if there is none", a file made by name, a limit on the number of open things.
+
+- Test it at the moment of the write, not with a hundred threads and luck: replace the function called between the look and the write by one that lets the other writer in first, then assert on the end state.
+- Break it again once to see the test fail, and break it back to exactly what the code was before the repair. When the test still passes, look for a second check behind the first (a unique index, a lock further down) before you call the test weak.
+
+## A list of failures you already know
+
+A check with old findings gets a list of exceptions sooner or later, and the list rots unless it can fail too:
+
+- An entry that no longer fails is an error until somebody deletes it. Otherwise the same fault can come back unseen. pytest does this with `xfail(strict=True)`, and `TW newfail` prints it as FIXED.
+- Key an entry by file and function, never by line number, and give the reason in words.
+- A count may fall and never rise. Whoever raises it says why in the same change (`TW quieted` finds skips and disabled rules, not raised numbers).
+- A rule that found nothing to check fails. A folder that moved would otherwise turn the check green for good.
+
 ## Pruning
 
 Agents add a test for every small change, and a suite that grows that way costs run time and upkeep without catching more. `TW weight <repo>` shows how heavy it is; `TW weight <repo> --base origin/main` shows what one change adds. The flags (over half the counted lines, over 400 net new test lines in a change) are prompts to look. Measured on six public repositories, two passed half: a skills repository whose weight was eval fixture trees, and a well-kept Go flag library at 51% with table tests. Rust files with inline `#[cfg(test)]` modules count as implementation, so the share there is a floor. The steps below are the test-audit method from mblode/agent-skills (MIT, adapted there from OpenClaw), rewritten; 20, 2 and 5 are its starting values.

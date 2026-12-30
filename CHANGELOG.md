@@ -2,6 +2,12 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.12.0 (2026-12-30)
+
+- New `tw.py soak (--server CMD --port N | --pid N) (--url URL... | --cmd CMD) [-n 1800]` (code in `scripts/soak.py`): asks a server the same thing many times and watches its open handles, threads and memory. LEAK still rises at the end, LEVELS OFF is a cache that filled, UNSURE is no pass, and the report names the smallest leak it could have seen. Memory is judged for Python only. Reason: R-20261230-3.
+- `tw.py serve` on Linux and macOS ends a server that takes its time to stop, or will not. It waited for the shell alone, which ends at once, and left the server running. Reason: L-037, found by the tests of `soak` on Linux.
+- references/quality.md: "A server that runs for weeks", "Looked at, then written, by two threads", "A list of failures you already know"; SKILL.md, section 4.
+
 ## 0.11.0 (2026-12-30)
 
 - New `tw.py sometimes --cmd CMD [--runs 20]` and `--base REF [--sure 5] [--runs 200] [--setup CMD]` (code in `scripts/sometimes.py`): a failure that comes and goes. Without `--base` it reports how often, whether the number of the run decides it (`PYTHONHASHSEED`, or `{run}` in the command), and what only the bad runs print. With `--base` the old version and yours run in turn: REPAIRED, NOT REPAIRED or UNSURE. Reason: R-20261230-2. A few green runs were our only proof of such a repair, and at one failure in ten runs ten of them are green 1 time in 3 with nothing repaired.

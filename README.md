@@ -13,6 +13,7 @@ The method works anywhere; stack knowledge grows. It already knows C#/.NET, Unit
 - Narrows a failure down: the functions to read first, the smallest input that still fails, the few hunks of a big change that broke the test.
 - Tells a slowdown from noise: old and new version run in turn until the answer is clear, or it says that it is not.
 - Tests code that asks a language model, without a model: a stand-in answers badly in a dozen ways and lists what the program takes for a yes.
+- Finds what a server leaves behind with each request: open files, threads and, in Python, memory; a cache that fills is told from a leak.
 - Stops tests that never end, with every program they started, and says so with an exit code of its own.
 - Pins legacy code with characterization tests before a refactor.
 - Learns new stacks: `tw.py detect` reports `unknown`, and the skill adds `references/<stack>.md` plus a learning.
@@ -59,6 +60,7 @@ python scripts/tw.py perf --cmd "python bench.py" --base origin/main
 python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'
 python scripts/tw.py sometimes --cmd "pytest tests/test_x.py" --base HEAD
 python scripts/tw.py badfile state.json --cmd "python app.py add {}"
+python scripts/tw.py soak --server "python app.py" --port 8000 --url http://127.0.0.1:8000/
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.
