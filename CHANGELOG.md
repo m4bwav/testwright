@@ -4,7 +4,7 @@ Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TE
 
 ## 0.8.0 (2026-12-29)
 
-- New `tw.py lost [DIR] [--cmd CMD ...] [--json]` (code in `scripts/lost.py`): Python tests that are written down and that nothing runs. It reads the commands of the CI workflows, follows them through make, tox, nox and scripts, and lists the files they do not come to, names defined twice, and classes and functions that the runner passes over. Reason: L-028 had happened again. Four of our repositories held tests that their CI never ran, and in one of them two were red. On 40 public projects not used for tuning, six of seven findings were tests that nothing runs. Idea: Gerard Meszaros, *xUnit Test Patterns* (2007), ch. 17, "Lost Test" (R-20261229-1).
+- New `tw.py lost [DIR] [--cmd CMD ...] [--json]` (code in `scripts/lost.py`): Python tests that are written down and that nothing runs. It reads the commands of the CI workflows, follows them through make, tox, nox and scripts, and lists the files they do not come to, names defined twice, and classes and functions that the runner passes over. Reason: L-028 had happened again. Four of our repositories held tests that their CI never ran, and in one of them two were red. On 40 public projects not used for tuning, five of six findings were tests that nothing runs. Idea: Gerard Meszaros, *xUnit Test Patterns* (2007), ch. 17, "Lost Test" (R-20261229-1).
 - SKILL.md, section 4, and references/quality.md, "Tests that nothing runs".
 
 ## 0.7.0 (2026-12-29)
