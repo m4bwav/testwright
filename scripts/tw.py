@@ -101,19 +101,24 @@ Commands:
   badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]
                                 run CMD on damaged copies of a FILE it reads (cut off, empty, zero bytes, other
                                 encoding, read-only, locked): which crash it, hang it, or are written over
+  soak (--server CMD --port N | --pid P) (--url URL... | --cmd CMD) [-n 1800] [--timeout 600] [--errors-ok] [--json]
+                                does a server leave open files, memory or threads behind with every request? asks it
+                                n times and samples it on the way: LEAK (exit 1) still rises at the end, LEVELS OFF is
+                                a cache that filled, UNSURE (exit 2) needs a longer run; this computer only
   invented PATH... [--all] [--mixed] [--json]
                                 random numbers returned as measurements (a stubbed latency, accuracy or
                                 coverage) in JavaScript, TypeScript and Python; exit 1 when any
   hunt init|pick|record|variant|report|catalog [--ledger F]
                                 bug-hunt strategy ledger: picks strategies by what found bugs in this
                                 product before (Thompson sampling), records runs, bugs and lessons
-Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possible; run, oldfail, newfail, polluter and
-broken: 3 when what they ran had not ended after --timeout seconds. It is ended then, with all it started.
+Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possible; run, oldfail, newfail, polluter,
+broken and soak: 3 when what they ran had not ended after --timeout seconds. It is ended then, with all it started.
 """
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
 # harvestwright: ishandutta2007-awesome-competitive-programming-resources https://github.com/ishandutta2007/Awesome-Competitive-Programming-Resources tier - 2026-12-15 (stress, in stress.py)
 # harvestwright: ishandutta2007-awesome-claude-skills https://github.com/ishandutta2007/Awesome-Claude-Skills tier - 2026-12-16 (weight, in weight.py)
 # harvestwright: ishandutta2007-claude-agent-orchestration https://github.com/ishandutta2007/claude-agent-orchestration tier - 2026-12-22 (invented, in invented.py)
+# harvestwright: oa-soak https://github.com/marketcalls/openalgo tier - 2026-12-30 (soak, in soak.py)
 # harvestwright: 2607.22883 https://arxiv.org/abs/2607.22883 tier - 2026-12-22 (spec, in spec.py)
 # harvestwright: 2610.24545 https://arxiv.org/abs/2610.24545 tier - 2026-12-22 (badmodel, in badmodel.py)
 # harvestwright: w7221021874 https://doi.org/10.1145/3832783.3834367 tier - 2026-12-22 (perf on repeated runs, in runs.py)
@@ -1133,6 +1138,7 @@ def _start_server(cmd):
 def _kill_tree(proc):
     import signal
     import subprocess
+    import time
     if proc.poll() is not None:
         return
     try:
@@ -1140,11 +1146,16 @@ def _kill_tree(proc):
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            os.killpg(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                os.killpg(proc.pid, sig)
+                end = time.monotonic() + 5
+                while time.monotonic() < end:  # the shell ends at once; the server behind it may take its time, or never end
+                    proc.poll()
+                    try:
+                        os.killpg(proc.pid, 0)
+                    except OSError:
+                        return
+                    time.sleep(0.05)
         proc.wait(10)
     except (OSError, subprocess.TimeoutExpired):
         proc.kill()
@@ -1272,6 +1283,10 @@ def main(argv=None):
     p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("badfile"); p.add_argument("file"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir")
     p.add_argument("--only", nargs="+"); p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("soak"); p.add_argument("--server"); p.add_argument("--port", type=int); p.add_argument("--pid", type=int)
+    p.add_argument("--url", action="append"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("-n", type=int, default=1800)
+    p.add_argument("--dir", default="."); p.add_argument("--wait", type=float, default=30.0); p.add_argument("--timeout", type=float, default=600.0)
+    p.add_argument("--errors-ok", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("quieted"); p.add_argument("patch", nargs="?"); p.add_argument("--base"); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
@@ -1371,6 +1386,9 @@ def main(argv=None):
         if a.cmd == "badfile":
             import badfile
             return badfile.run(a.file, a.test_cmd, a.dir, a.only, a.timeout, a.json)
+        if a.cmd == "soak":
+            import soak
+            return soak.main(a)
         if a.cmd == "badmodel":
             import badmodel
             return badmodel.run(a.test_cmd, a.yes, a.no, a.acts, a.env, a.cli, a.model, a.only, a.dir, a.timeout, a.json)
