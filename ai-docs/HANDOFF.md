@@ -1,9 +1,12 @@
 # testwright repo handoff
-Status 2026-12-29: 0.7.0 (time limits with exit 3 for `run`, `oldfail`, `newfail` and `polluter`, and `broken` for lines broken by hand) is released (pull request 68). A second session checked it on a Vitest project, a submodule, an installed and an editable package, and with callers that were killed; it added that an edit outside the copy is refused.
+Status 2026-12-29: 0.8.0 adds `lost` (Python tests that nothing runs; [quality.md](../references/quality.md#tests-that-nothing-runs) has the measurements and what it cannot see). It waits for the check of a second session.
+
+Before that: 0.7.0 (time limits with exit 3 for `run`, `oldfail`, `newfail` and `polluter`, and `broken` for lines broken by hand) is released (pull request 68). A second session checked it on a Vitest project, a submodule, an installed and an editable package, and with callers that were killed; it added that an edit outside the copy is refused.
 
 Tests: `python tests/parallel.py`, about a minute.
 
 Open:
+- `lost` reads Python only. A list of test files kept by hand exists in JavaScript and .NET too (a project missing from the solution).
 - The eval cases `wrongtest` and `decoy-skill-evals` have not been run with an agent.
 - `lint` misses a list comprehension of `X.__new__(X)`.
 - `spec` does not find functions inside functions, nor functions in languages without braces apart from Python, and says that nobody calls a function when the callers are in files that git ignores.

@@ -38,6 +38,14 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261229-1 · 2026-12-29 · Lost tests: written down, and run by nothing
+- Summary: Gerard Meszaros, *xUnit Test Patterns* (Addison-Wesley, 2007), names in ch. 17 a cause of bugs in production that no green run shows: a test the runner does not find, for a wrong name or a missing entry in a list. The remedies there are discovery by the runner and a count of the tests. Tried on our own repositories and 99 public Python projects by reading their CI commands. It still happens in well-kept projects: Mopidy has a file of four classes called `...Test`, in which pytest collects nothing; Werkzeug, Rich, Pexpect, pyparsing and PyMySQL have single tests that never run. Precision on the last 40 projects, looked at once: six of seven.
+- Not used: reverse order and a second run as probes for tests that lean on each other (ch. 16; `polluter` starts from a known victim), one value for two unrelated inputs (ch. 27). Both untested here.
+- Track: practice
+- Sources: the book; the CI workflows of the projects named, as of 2026-12-29
+- Magnitude: moderate
+- Applied: `tw.py lost`, `scripts/lost.py`, SKILL.md section 4, references/quality.md
+
 ### R-20261223-14 · 2026-12-23 · A red test proves something only when it is red for the right reason
 - Summary: the agent rules in n8n's repository ask for the failing run of a test before the fix, and count it only when it shows the reported bug: an import error, a typo or a broken fixture is no failure. `oldfail` did not look at the reason, and the command in SKILL.md made it worse: it names the test file, so that file was put back too. A new test was gone in the old run, and "file not found" counted as PROVEN, also for `assert True`. A check added to an old test file was gone as well, and a good test came out as NOT PROVEN. Tried on fix commits of sqlparse, click and python-tabulate: the command SKILL.md shows said PROVEN for 5 of the 98 whose test fails without the fix, and says it for 95 now. Held out (attrs, tomlkit, mistune, pyjwt): 10 of 72 before, 67 now. Tests that pass on the old code too (35 commits in all) stay NOT PROVEN. The eight that are left stop at a name that the fix brought in.
 - Track: practice

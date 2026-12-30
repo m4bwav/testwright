@@ -71,6 +71,11 @@ Commands:
                                 the commit that broke a test, without a version known to pass: a temporary worktree
                                 goes back in time, and the tests that --cmd or --bring names come along as they are
                                 now; --setup runs in each checkout (installed packages); exit 1 when it is not sure
+  lost [DIR] [--cmd CMD ...] [--json]
+                                Python tests that are written down and that nothing runs: files that no command of the
+                                CI workflows comes to (through make, tox, nox and scripts; or name the commands),
+                                names defined twice, classes and functions that the runner passes over; runs nothing;
+                                exit 1 when any, 2 when no test command was found
   suspect --cmd "pytest tests/test_x.py" [--dir D] [--top 8] [--timeout 600] [--json]
                                 the functions that failing pytest tests run and passing ones mostly do not;
                                 a test that has not ended after --timeout seconds is ended and has failed

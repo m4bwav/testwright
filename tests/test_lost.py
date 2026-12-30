@@ -46,10 +46,14 @@ class Lost(unittest.TestCase):
         self.assertEqual(self.missing("python tests/test_a.py", files), ["tests/test_c.py", "tests/test_d.py"])
         self.assertEqual(self.missing("python tests/test_c.py", files), ["tests/test_a.py", "tests/test_b.py", "tests/test_d.py"])         # a method called test_d is not the file
 
+    def test_a_package_or_folder_that_a_run_file_names(self):
+        files = {"tests/test_a.py": CASE + "\n\nfrom pack import Shop as B  # noqa\nSEEN = 'tests/typed'\n", "tests/pack/__init__.py": CASE, "tests/typed/test_t.py": T, "tests/other/__init__.py": "import pytest\n" + T, "tests/other/test_o.py": T}
+        self.assertEqual(self.missing("python tests/test_a.py", files), ["tests/other/__init__.py", "tests/other/test_o.py"])
+
     def test_what_pytest_comes_to(self):
         files = {"tests/test_a.py": T, "tests/deep/b_test.py": T, "extra/test_c.py": T, "tests/checks.py": "import pytest\n" + T}
         odd = ["tests/checks.py"]
-        for run, want in (("pytest", odd), ("pytest tests", ["extra/test_c.py"] + odd), ("pytest --cov pkg tests -k 'not slow'", ["extra/test_c.py"] + odd), ("pytest --cov", odd),
+        for run, want in (("pytest", odd), ("pytest tests", ["extra/test_c.py"] + odd), ("pytest --cov pkg tests -k 'not slow'", ["extra/test_c.py"] + odd), ("pytest --cov --ignore=extra", ["extra/test_c.py"] + odd),
                           ("pytest tests/deep", ["extra/test_c.py", "tests/checks.py", "tests/test_a.py"]), ("pytest --ignore=extra", ["extra/test_c.py"] + odd),
                           ("pytest --ignore extra --ignore tests/deep", ["extra/test_c.py"] + odd),   # a folder that is named was not forgotten
                           ("pytest tests/${{ matrix.part }}", ["extra/test_c.py"] + odd),
