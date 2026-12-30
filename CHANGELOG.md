@@ -2,6 +2,10 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.8.1 (2026-12-29)
+
+- `tw.py lost` reports NOT SEEN also for a file that the command itself names (`python -m unittest tests.test_a`): plain functions there, or a class `ShopTest` under `pytest tests/test_a.py`, were passed over in silence, as the mention counted as "somebody deals with it". It no longer prints `python tests/test_a.py` for a file that only pytest or unittest loads. Found while writing the wiki example; no new finding in 161 projects (R-20261229-1).
+
 ## 0.8.0 (2026-12-29)
 
 - New `tw.py lost [DIR] [--cmd CMD ...] [--json]` (code in `scripts/lost.py`): Python tests that are written down and that nothing runs. It reads the commands of the CI workflows, follows them through make, tox, nox and scripts, and lists the files they do not come to, names defined twice, and classes and functions that the runner passes over. Reason: L-028 had happened again. Four of our repositories held tests that their CI never ran, and in one of them two were red. On 40 public projects not used for tuning, five of six findings were tests that nothing runs. The check by a second session on 17 other projects added `cd` over several lines, `uvx --with X tox`, `pixi`, a bare `pytest` under tox `commands`, `$(ARGS)` as options and `-stests`. Idea: Gerard Meszaros, *xUnit Test Patterns* (2007), ch. 17, "Lost Test" (R-20261229-1).

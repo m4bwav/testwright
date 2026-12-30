@@ -73,6 +73,15 @@ class Lost(unittest.TestCase):
         self.assertEqual(self.missing("bash go.sh", dict(files, **{"go.sh": "cd tests\npytest\n"})), ["extra/test_c.py"])
         self.assertEqual(self.missing("make", dict(files, Makefile="test:\n\tcd tests && ls\n\tpytest\n")), [])      # there each line starts anew
 
+    def test_a_file_that_the_command_names(self):
+        plain, odd = CASE + "\n\ndef test_b():\n    pass\n", "class ShopTest:\n    def test_a(self):\n        pass\n"
+        for run, text in (("python -m unittest tests.test_a", plain), ("python -m unittest tests/test_a.py", plain), ("pytest tests/test_a.py", odd)):
+            with self.subTest(run):
+                out = self.look({"tests/test_a.py": text, ".github/workflows/ci.yml": flow(run)})
+                self.assertEqual(([r["file"] for r in out["not_seen"]], len(out["commands"])), (["tests/test_a.py"], 1))
+        out = self.look({"tests/test_a.py": plain, "tests/all.py": "import test_a\ntest_a.test_b()\n", ".github/workflows/ci.yml": flow("python -m unittest tests/test_a.py", "python tests/all.py")})
+        self.assertEqual(out["not_seen"], [])                                          # another file names it, and may call the function
+
     def test_a_word_alone_in_tox(self):
         files = {"tests/test_a.py": CASE}
         for ini, want in (("[testenv]\ndeps =\n  pytest\n  tox\ncommands =\n  pytest\n", ["pytest"]), ("[testenv]\ncommands =\n  ls\ndeps =\n  pytest\n", []), ("[testenv]\ncommands_pre =\n  pytest\n", ["pytest"])):
