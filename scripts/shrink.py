@@ -92,9 +92,9 @@ def leash():
     return lambda p: k.AssignProcessToJobObject(job, ptr(int(p._handle))), end
 
 
-def run(cmd, cwd, timeout, env=None, stays=False):
+def run(cmd, cwd, timeout, env=None, stays=False, show=False):
     """(output, exit code or "timeout"). What cmd started is ended with it, unless it `stays`: a server left behind would
-    hold the port in the next run."""
+    hold the port in the next run. With `show` the output goes to the user while it runs, and none is returned."""
     if not timeout > 0:
         raise ValueError("--timeout must be more than 0 seconds")
     import tw
@@ -104,7 +104,7 @@ def run(cmd, cwd, timeout, env=None, stays=False):
     term = os.name != "nt" and threading.current_thread() is threading.main_thread()
     hold, end = leash()                     # before the start: a child that cmd.exe has by then would not be in the job
     with tempfile.TemporaryFile() as out:   # not a pipe: what cmd leaves behind would hold it open
-        p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+        p = subprocess.Popen(cmd, shell=True, cwd=cwd, stdin=subprocess.DEVNULL, stdout=None if show else out, stderr=None if show else subprocess.STDOUT,
                              env=env or dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), start_new_session=os.name != "nt")
         hold(p)
         code, old = "timeout", term and signal.signal(signal.SIGTERM, asked_to_end)

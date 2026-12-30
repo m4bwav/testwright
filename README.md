@@ -9,10 +9,11 @@ The method works anywhere; stack knowledge grows. It already knows C#/.NET, Unit
 - Plans tests by risk: money, saves, deletes, auth, migrations and parsing first, untested files and files with past fixes ranked higher, getters skipped.
 - Takes the expected values from what the code is for, not from its body, so that a bug is not copied into its own test.
 - Runs a suite into one summary: failures, flaky tests (failed, then passed on rerun), slow tests, and coverage of the lines you changed.
-- Judges whether the tests are any good: assertions that can never fail, tests with no assertion, tests that only check mocks, and mutation testing (Stryker.NET, StrykerJS, mutmut, or hand mutants for Unity and Luau).
+- Judges whether the tests are any good: assertions that can never fail, tests with no assertion, tests that only check mocks, and mutation testing (Stryker.NET, StrykerJS, mutmut, or lines you break by hand, in any language).
 - Narrows a failure down: the functions to read first, the smallest input that still fails, the few hunks of a big change that broke the test.
 - Tells a slowdown from noise: old and new version run in turn until the answer is clear, or it says that it is not.
 - Tests code that asks a language model, without a model: a stand-in answers badly in a dozen ways and lists what the program takes for a yes.
+- Stops tests that never end, with every program they started, and says so with an exit code of its own.
 - Pins legacy code with characterization tests before a refactor.
 - Learns new stacks: `tw.py detect` reports `unknown`, and the skill adds `references/<stack>.md` plus a learning.
 - Game testing: play mode, simulated input, seed replays, save/load round trips with old saves, bot playthroughs. Failing bot logs go to logwright.

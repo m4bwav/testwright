@@ -8,7 +8,8 @@ Commands:
                                 an earlier report: new failures, tests gone, tests no longer run (exit 1), and
                                 UNSURE where the reports cannot tell two tests apart (exit 0);
                                 --roots: the folders of the two checkouts, when there are two
-  run [DIR] [--reruns N]        run the detected suite with report flags, parse, rerun failures
+  run [DIR] [--reruns N] [--timeout 1800]
+                                run the detected suite with report flags, parse, rerun failures
   slow FILE... [--top N]        slowest tests from reports
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
@@ -24,9 +25,14 @@ Commands:
                                 or deleted through a link, unless a program in the background makes it meanwhile
   perf RUN... --golden G [--history H] [--tolerance PCT] [--bless]
                                 compare the metrics JSON of one or more runs to a golden, append to a history file
-  oldfail FILE... --cmd CMD [--base REF]
+  oldfail FILE... --cmd CMD [--base REF] [--timeout 600]
                                 prove a test fails on the old code and passes on the fix, no git stash; tests stay as they are,
                                 and a failure for want of a name that the fix brought in is no proof
+  broken EDITS --cmd CMD [--setup CMD] [--dir D] [--timeout 600] [--json]
+                                lines you break by hand, one at a time in a copy: which ones does no test notice?
+                                EDITS is a text file, for each edit a line `== name`, the file, then `-old` and `+new`
+                                lines (old must be there once); exit 1 when any is missed, 2 when the command does not
+                                even read the file, or is red with nothing broken
   oldfail --restore [--dir D]   put the files back after an oldfail that was killed halfway
   model TABLE [--mermaid OUT] [--mutants] [--max-states N] [--json]
                                 walk every state of a guard/effect table: deadlocks, actions that never
@@ -42,14 +48,14 @@ Commands:
                                 start servers (exit 2 if a port is already in use), wait for
                                 their ports, run COMMAND, kill the server
                                 process trees, exit with COMMAND's code (2 if a port never opens)
-  newfail --cmd CMD [--base REF] [--match RE] | newfail --before F --after F
+  newfail --cmd CMD [--base REF] [--match RE] [--timeout 600] | newfail --before F --after F
                                 run a check (lint, validator, test run) at REF and on the working files,
                                 or compare two saved outputs; report only the findings the edit added
   quieted [PATCH|-] [--base REF] [--dir D] [--top 20] [--json]
                                 where a change told a check to look away instead of repairing the finding: new
                                 directives (noqa, eslint-disable), skipped tests, `|| true`, steps commented out;
                                 reads the change since REF (HEAD), or a patch; exit 1 when any
-  polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--json]
+  polluter TESTS... --cmd "pytest {}" (--exists PATH | --victim TEST) [--timeout 600] [--json]
                                 which test leaves PATH behind (one by one), or which earlier test makes
                                 TEST fail (halving, about log2(n) runs); exit 1 found, 0 clean, 2 alone
   stress --gen "GEN {seed} {size}" --a FAST --b SLOW [--seeds N] [--sizes LO:HI] [--check C]
@@ -86,7 +92,8 @@ Commands:
   hunt init|pick|record|variant|report|catalog [--ledger F]
                                 bug-hunt strategy ledger: picks strategies by what found bugs in this
                                 product before (Thompson sampling), records runs, bugs and lessons
-Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possible.
+Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possible; run, oldfail, newfail, polluter and
+broken: 3 when what they ran had not ended after --timeout seconds. It is ended then, with all it started.
 """
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
 # harvestwright: ishandutta2007-awesome-competitive-programming-resources https://github.com/ishandutta2007/Awesome-Competitive-Programming-Resources tier - 2026-12-15 (stress, in stress.py)
@@ -336,33 +343,58 @@ def print_summary(s, as_json):
 
 
 # ---------- run ----------
-def run_suite(root, reruns, as_json):
+def never_ended(why, as_json, **more):
+    """Exit code 3: a run that was cut off is neither a pass nor a failure"""
+    if as_json:
+        print(json.dumps({"never_ended": why, **more}, indent=2))
+    else:
+        print(f"NEVER ENDED: {why}. It was ended, with all it started. If it only needs longer, raise --timeout", file=sys.stderr)
+    return 3
+
+
+HANGS = {"python": 'tw.py suspect --cmd "pytest ..." names the test', "dotnet": "dotnet test --blame-hang-timeout 60s names the test"}
+
+
+def run_suite(root, reruns, as_json, timeout=1800):
+    import shrink
     stacks = [s for s in detect(root) if s["cmd"] and s["stack"] != "unity"]
     if not stacks:
         print("no runnable suite detected (Unity, Luau or an unknown stack: run its own runner, then tw.py parse)", file=sys.stderr)
         return 2
-    out = Path(tempfile.mkdtemp(prefix="tw-"))
     stack = stacks[0]
-    cmd = stack["cmd"].replace("tw-results", str(out / "tw-results")).replace(
-        "TestResults", str(out))
-    subprocess.run(cmd, shell=True, cwd=root)
-    reports = [p for p in out.rglob("*") if p.suffix in (".trx", ".xml", ".json")]
+
+    def once(prefix):
+        """(command, output, never ended, folder, its reports)"""
+        out = Path(tempfile.mkdtemp(prefix=prefix))
+        cmd = stack["cmd"].replace("tw-results", str(out / "tw-results")).replace("TestResults", str(out))
+        said, code = shrink.run(cmd, root, timeout, dict(os.environ), show=not as_json)
+        return cmd, said, code == "timeout", out, [p for p in out.rglob("*") if p.suffix in (".trx", ".xml", ".json") and (code != "timeout" or _whole(p))]
+
+    cmd, said, never, out, reports = once("tw-")
+    hint = f"the suite had not ended after {timeout:g} s" + (f" ({HANGS[stack['stack']]})" if stack["stack"] in HANGS else "")
     if not reports:
+        if as_json and said:
+            print("\n".join(said.splitlines()[-20:]), file=sys.stderr)
+        if never:
+            return never_ended(hint + ", and had written no report: most runners do that at the end", as_json, command=cmd)
         print(f"suite ran but wrote no report in {out}", file=sys.stderr)
         return 2
     fmt, tests = load_tests(reports)
     s = summarize(tests, fmt)
     s["stack"], s["command"] = stack["stack"], cmd
+    if never:
+        if not as_json:
+            print_summary(s, False)
+        return never_ended(hint + ": the tests in this summary are only those that had reported", as_json, **s)
     flaky = []
     for _ in range(reruns):
         failed = [t for t in tests if t["status"] == "failed"]
         if not failed:
             break
-        rerun = Path(tempfile.mkdtemp(prefix="tw-rerun-"))
-        rcmd = stack["cmd"].replace("tw-results", str(rerun / "tw-results")).replace(
-            "TestResults", str(rerun))
-        subprocess.run(rcmd, shell=True, cwd=root)
-        _, again = load_tests([p for p in rerun.rglob("*") if p.suffix in (".trx", ".xml", ".json")])
+        _, _, never, _, reports = once("tw-rerun-")
+        _, again = load_tests(reports)
+        if never:
+            print(f"a rerun had not ended after {timeout:g} s and was ended: what it had not reported counts as failed", file=sys.stderr)
         passed_now = {t["name"] for t in again if t["status"] == "passed"}
         for t in failed:
             if t["name"] in passed_now:
@@ -373,6 +405,15 @@ def run_suite(root, reruns, as_json):
     s["failures"] = [f for f in s["failures"] if f["name"] not in s["flaky"]]
     print_summary(s, as_json)
     return 1 if s["failed"] else 0
+
+
+def _whole(report):
+    """Can it be read? A run that was cut off may leave half a report"""
+    try:
+        parse_file(report)
+        return True
+    except (ET.ParseError, ValueError, OSError):
+        return False
 
 
 # ---------- changed ----------
@@ -654,13 +695,14 @@ def perf(run_paths, golden_path, history, tolerance, bless, as_json):
 # and get an mtime an hour older so mtime-keyed caches rebuild; the working bytes and mtimes are restored and checked afterwards, even when the command crashes.
 # undo.py keeps a copy on disk meanwhile, for a run that is killed.
 
-def _run_cmd(cmd, cwd):
-    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
-    out = r.stdout + r.stderr
-    return r.returncode, out.strip().splitlines()[-3:], out
+def _run_cmd(cmd, cwd, timeout):
+    import shrink
+    out, code = shrink.run(cmd, cwd, timeout, dict(os.environ))
+    return code, out.strip().splitlines()[-3:], out
 
 
-def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
+def oldfail(files, cmd, base, cwd, as_json, timeout=600):  # the caller holds undo.lock
+    import time
     import oldwhy
     import undo
     cwd = Path(cwd).resolve()
@@ -682,7 +724,11 @@ def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
     kept = oldwhy.tests(old, root, cwd, cmd)
     for fp in kept:
         del saved[fp], old[fp], mtimes[fp]
-    new_rc, new_tail, _ = _run_cmd(cmd, cwd)
+    start = time.monotonic()
+    new_rc, new_tail, _ = _run_cmd(cmd, cwd, timeout)
+    took = time.monotonic() - start
+    if new_rc == "timeout":
+        return never_ended(f"with the fix the test had not ended after {timeout:g} s, so nothing was put back to {base}", as_json, verdict="NEVER ENDED")
     mine = undo.save(cwd, {fp: (saved[fp], old[fp]) for fp in saved})
     try:
         for fp, data in old.items():
@@ -693,12 +739,15 @@ def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
                 # same size and same second would let mtime-keyed caches (.pyc, build tools) reuse the fix
                 t = (mtimes[fp] or 0) - 3600 * 10**9
                 os.utime(fp, ns=(t, t))
-        old_rc, old_tail, old_out = _run_cmd(cmd, cwd)
+        old_rc, old_tail, old_out = _run_cmd(cmd, cwd, timeout)
     finally:
         for line in undo.put_back(home, mine)[1]:
             print(line, file=sys.stderr)
     intact = all((fp.read_bytes() if fp.exists() else None) == data for fp, data in saved.items())
     absent = oldwhy.missing(old_out, saved, old) if old_rc else []
+    if old_rc == "timeout" and new_rc == 0 and took * 3 > timeout:      # the old code may only be slower
+        return never_ended(f"the test had not ended after {timeout:g} s at {base}, and the fix itself took {took:.0f} s of that. "
+                           f"Working files {'restored' if intact else 'DIFFER from before the run'}", as_json, verdict="NEVER ENDED", restored=intact)
     if new_rc != 0:
         verdict = "FIX FAILS"
     elif old_rc == 0 or absent:
@@ -712,7 +761,7 @@ def oldfail(files, cmd, base, cwd, as_json):  # the caller holds undo.lock
         print(json.dumps(rep, indent=2))
     else:
         print(f"with fix:   exit {new_rc}  " + " | ".join(new_tail))
-        print(f"at {base}: exit {old_rc}  " + " | ".join(old_tail))
+        print(f"at {base}: " + (f"not ended after {timeout:g} s, with the fix {took:.0f} s" if old_rc == "timeout" else f"exit {old_rc}") + "  " + " | ".join(old_tail))
         for f in rep["kept"]:
             print(f"kept as it is on both sides: {f} (a test, not the fix)")
         print("working files restored" if intact else "WARNING: working files differ from before the run")
@@ -754,12 +803,7 @@ def _nf_norm(text, roots, match):
     return out
 
 
-def _nf_run(cmd, cwd):
-    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace")
-    return r.returncode, r.stdout + r.stderr
-
-
-def newfail(cmd, base, cwd, match, before, after, as_json):
+def newfail(cmd, base, cwd, match, before, after, as_json, timeout=600):
     from collections import Counter
     import shrink
     roots = []
@@ -786,10 +830,14 @@ def newfail(cmd, base, cwd, match, before, after, as_json):
             shutil.rmtree(tmp, ignore_errors=True)
             raise ValueError(f"cannot check out {base}: {g.stderr.strip()}")
         try:
-            b_rc, b_text = _nf_run(cmd, wt / rel)
+            b_text, b_rc = shrink.run(cmd, wt / rel, timeout, dict(os.environ))
         finally:
             shrink.drop(tmp, wt, root)          # CMD may have linked a real folder into it
-        a_rc, a_text = _nf_run(cmd, cwd)
+        if b_rc == "timeout":
+            return never_ended(f"the check had not ended after {timeout:g} s at {base}, so there is nothing to compare with", as_json)
+        a_text, a_rc = shrink.run(cmd, cwd, timeout, dict(os.environ))
+        if a_rc == "timeout":
+            return never_ended(f"the check had not ended after {timeout:g} s on the working files. At {base} it did, so the edit may be the reason", as_json)
         # longest first, so a subfolder root is replaced before its parent
         roots = sorted({p.as_posix() for p in (wt / rel, wt, cwd, root)}, key=len, reverse=True)
     b = Counter(_nf_norm(b_text, roots, match))
@@ -1089,6 +1137,7 @@ def _kill_tree(proc):
 
 def serve(servers, ports, timeout, command):
     """Bring servers up, wait for each port, run command, tear servers down."""
+    import shrink
     import subprocess
     import time
     if command and command[0] == "--":
@@ -1107,10 +1156,12 @@ def serve(servers, ports, timeout, command):
                   "yours. Stop it, or give your server another port.", file=sys.stderr)
         return 2
     procs = []
+    hold, end_all = shrink.leash() if os.name == "nt" else (lambda p: None, lambda: None)      # nothing outlives this program, killed or not
     try:
         for cmd, port in zip(servers, ports):
             proc = _start_server(cmd)
             procs.append(proc)
+            hold(proc)
             end = time.monotonic() + timeout
             while not _port_open(port):
                 if proc.poll() is not None:
@@ -1121,10 +1172,17 @@ def serve(servers, ports, timeout, command):
                     return 2
                 time.sleep(0.2)
             print(f"serve: port {port} up ({cmd})", file=sys.stderr)
-        return subprocess.call(command)
+        proc = subprocess.Popen(command)
+        hold(proc)
+        try:
+            return proc.wait()
+        except BaseException:
+            proc.kill()
+            raise
     finally:
         for proc in reversed(procs):
             _kill_tree(proc)
+        end_all()
 
 
 def main(argv=None):
@@ -1134,7 +1192,7 @@ def main(argv=None):
     p = sub.add_parser("parse"); p.add_argument("files", nargs="+"); p.add_argument("--json", action="store_true")
     p.add_argument("--before", nargs="+"); p.add_argument("--roots", nargs=2, metavar=("OLD", "NEW"))
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
-    p.add_argument("--reruns", type=int, default=0); p.add_argument("--json", action="store_true")
+    p.add_argument("--reruns", type=int, default=0); p.add_argument("--timeout", type=float, default=1800.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
     p = sub.add_parser("changed"); p.add_argument("coverage"); p.add_argument("--base", default="origin/main")
     p.add_argument("--dir", default="."); p.add_argument("--json", action="store_true")
@@ -1148,10 +1206,12 @@ def main(argv=None):
     p.add_argument("--bless", action="store_true"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("oldfail"); p.add_argument("files", nargs="*"); p.add_argument("--cmd", dest="test_cmd")
     p.add_argument("--base", default="HEAD"); p.add_argument("--dir", default=".")
-    p.add_argument("--json", action="store_true"); p.add_argument("--restore", action="store_true")
+    p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true"); p.add_argument("--restore", action="store_true")
+    p = sub.add_parser("broken"); p.add_argument("edits"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--setup")
+    p.add_argument("--dir", default="."); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("newfail"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("--base", default="HEAD")
     p.add_argument("--dir", default="."); p.add_argument("--match"); p.add_argument("--before")
-    p.add_argument("--after"); p.add_argument("--json", action="store_true")
+    p.add_argument("--after"); p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("model"); p.add_argument("table"); p.add_argument("--mermaid")
     p.add_argument("--mutants", action="store_true")
     p.add_argument("--max-states", type=int, default=200000); p.add_argument("--json", action="store_true")
@@ -1164,7 +1224,8 @@ def main(argv=None):
     p = sub.add_parser("pairwise"); p.add_argument("model"); p.add_argument("--seed", type=int, default=0)
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("polluter"); p.add_argument("tests", nargs="+"); p.add_argument("--cmd", dest="test_cmd", required=True)
-    p.add_argument("--exists"); p.add_argument("--victim"); p.add_argument("--dir"); p.add_argument("--json", action="store_true")
+    p.add_argument("--exists"); p.add_argument("--victim"); p.add_argument("--dir"); p.add_argument("--timeout", type=float, default=600.0)
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("stress"); p.add_argument("--gen"); p.add_argument("--a", dest="a_cmd"); p.add_argument("--b", dest="b_cmd")
     p.add_argument("--seeds", type=int, default=200); p.add_argument("--sizes", default="1:10")
     p.add_argument("--check", default="tokens"); p.add_argument("--timeout", type=float, default=10.0)
@@ -1225,7 +1286,7 @@ def main(argv=None):
                 print("\n".join(suitediff.lines(s["against"])))
             return 0 if s["against"]["ok"] else 1
         if a.cmd == "run":
-            return run_suite(a.dir, a.reruns, a.json)
+            return run_suite(a.dir, a.reruns, a.json, a.timeout)
         if a.cmd == "slow":
             return slow(a.files, a.top)
         if a.cmd == "changed":
@@ -1246,16 +1307,19 @@ def main(argv=None):
             if (a.files or a.test_cmd) if a.restore else not (a.files and a.test_cmd):
                 raise ValueError("oldfail needs FILE... and --cmd, or --restore without them")
             with undo.lock(a.dir):
-                return undo.restore(a.dir) if a.restore else oldfail(a.files, a.test_cmd, a.base, a.dir, a.json)
+                return undo.restore(a.dir) if a.restore else oldfail(a.files, a.test_cmd, a.base, a.dir, a.json, a.timeout)
+        if a.cmd == "broken":
+            import broken
+            return broken.run(a.edits, a.test_cmd, a.setup, a.dir, a.timeout, a.json)
         if a.cmd == "newfail":
-            return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json)
+            return newfail(a.test_cmd, a.base, a.dir, a.match, a.before, a.after, a.json, a.timeout)
         if a.cmd == "serve":
             return serve(a.server, a.port, a.timeout, a.command)
         if a.cmd == "model":
             return model(a.table, a.mermaid, a.max_states, a.json, a.mutants)
         if a.cmd == "polluter":
             import polluter
-            return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json)
+            return polluter.run(a.tests, a.test_cmd, a.exists, a.victim, a.dir, a.json, a.timeout)
         if a.cmd == "stress":
             import stress
             return stress.run(a.gen, a.a_cmd, a.b_cmd, a.seeds, a.sizes, a.check, a.timeout, a.save, a.json)

@@ -2,8 +2,13 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
-## Unreleased
+## 0.7.0 (2026-12-29)
 
+- `tw.py run` (1800 s), `oldfail`, `newfail` and `polluter` (600 s) take `--timeout`. Tests that have not ended by then are ended with everything they started, and the command exits 3: neither a pass nor a failure. `oldfail` puts the files back first, and counts a hang of the old code as proof only when the fix needs less than a third of the limit. `run` shows what had been reported until then. Reason: a test that never ends held them for ever, and when the caller gave up the tests lived on (a run left behind held 150 GB of memory). Measured: a caller that gives up after 8 s left 10 of 10 programs running in 0.6.1 over these four commands and `serve`, none now.
+- On Windows nothing that `serve` starts outlives it, also when it is killed.
+- New `tw.py broken EDITS --cmd CMD`: lines you break by hand, one at a time in a copy, and which ones no test notices. It refuses edits that do not fit, does not count a line that does not compile as caught, and says when the command never reads the file or is red with nothing broken. A file outside the copy is refused, and the edits are fitted again after `--setup`, which may fetch a submodule. Reason: the same runner had been written by hand three times in two days, and found 9 rules without a test in 51, all in code whose tests were green. First use on a tool released the same day: 8 of 15.
+- `tw.py run --json` prints one JSON object. The output of the test runner stood in front of it.
+- SKILL.md, section 4: a program that reads another program's output needs a test for each way that one can fail (L-032).
 - references/model-calls.md: how to test an agent loop offline with a scripted list of model answers. Reason: `badmodel` gives one answer per run, and nothing here said how to test a program that calls tools and asks again. Idea from the tests of microsoft/FreeHand.
 
 ## 0.6.1 (2026-12-23)
