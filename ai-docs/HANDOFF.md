@@ -1,4 +1,6 @@
 # testwright repo handoff
+Status 2026-12-30: 0.12.1 lets `lint` see a constructor that was skipped behind the `__init__` of another class. What it cannot see stands below. It is slow on large generated files (a test file with 1,000 such tests takes 8 seconds, 0.7 before; the slowest of the real files checked took 0.7 seconds), and a test file that starts with a byte order mark gets no finding of this kind.
+
 Status 2026-12-30: 0.12.0 adds `soak` for what a server leaves behind with each request: [quality.md](../references/quality.md#a-server-that-runs-for-weeks). Memory is judged for Python only; judging it for Node needs its own heap figure after a forced collection, which `soak` does not ask for. Threads are not counted on macOS. Its tests pass on Windows and Linux; the macOS reader (`ps` and `lsof`) has had no run. Known wrong: a cache that is emptied once and fills again reads as LEAK.
 
 Status 2026-12-30: 0.11.0 adds `sometimes` for a failure that comes and goes: [quality.md](../references/quality.md#a-failure-that-comes-and-goes) has the method and its limits. Not covered: seeds of other languages than Python (give `{run}` to the command yourself), and a failure that needs load.
