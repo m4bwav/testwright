@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.10.1 (2026-12-30)
+
+- `tw.py badfile --dir`: a file in the folder that the program only updated no longer passes for a copy of the damaged one. When it shared more than half of the words, a cut file that was written over came out as `quiet` and not as LOST. A copy counts when it was made as text, with other line ends, or added to the end of a log. Reason: L-034, found on a program that saves two JSON files in one command.
+- A warning with exit code 0 about a file that is locked or read-only is an answer now, not OTHER, unless its words stand in the usual answer too ("error rate 0"). "No items" about a locked file stays OTHER.
+
 ## 0.10.0 (2026-12-30)
 
 - `tw.py badfile` knows what a spreadsheet does to a CSV file: a column added, the columns in another order, a column name that stands twice. It tries them on every file whose first line names its columns. Reason: R-20261230-1. The two faults that cost a money tracker most were invisible to it: the file was emptied when its owner had added a column, and with the columns in another order an appended row went under the wrong names.
