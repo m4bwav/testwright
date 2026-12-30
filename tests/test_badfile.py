@@ -195,6 +195,18 @@ if how == "read":
             if how == "sum":
                 self.assertEqual(rows["columns moved"]["why"], "total 0")
 
+    def test_a_file_made_anew_each_time_loses_nothing(self):
+        f = self.dir / "rows.csv"
+        f.write_bytes(b"name,age\nalpha,21\nbravo,32\n")
+        app = "import sys\nopen(sys.argv[1]).read()\nopen(sys.argv[1], 'w').write('city,size\\noslo,700\\nrome,2800\\n'); print('made')"
+        self.assertEqual({r["verdict"] for r in self.go(app, "--json", "--only", *badfile.SHEETS, file=f)[1].values()}, {"ok"})
+
+    def test_which_value_is_misplaced(self):
+        base = b"n,age\n1,21\n7,26\n"
+        for again, after, want in ((base, b"age,n\n21,1\n26,7\n", None), (base, b"age,n\n21,1\n7,26\n", "'7' stands under age"), (base, b"age,n\n21,1\n99,98\n", None),
+                                   (b"n,age\n1,21\n8,26\n", b"n,age\n1,21\n26,26\n", None), (base, b"", None), (base, b"age,n,twnote\n21,1,x\n26,7\n", None)):
+            self.assertEqual(badfile.misplaced(base, again, after), want, after)
+
     def test_a_clock_in_the_answer_is_no_other_answer(self):
         f = self.dir / "rows.csv"
         f.write_bytes(b"name,age\nalpha,21\n")
@@ -206,7 +218,7 @@ if how == "read":
         names = lambda raw: [c[0] for c in badfile.cases(raw) if c[0] in badfile.SHEETS]  # noqa: E731
         for raw in (b"a,b\n1,2\n", b"a\tb\r\n1\t2\r\n", b'a;b c\n1;"x;y"\n', "a,b\nä,2\n".encode("utf-16"), b"\xef\xbb\xbfa,b\n1,2\n\n"):
             self.assertEqual(names(raw), list(badfile.SHEETS), raw)
-        for raw in (b"a,b\n", b"a\n1\n", b"a,b\n1\n", b"a,a\n1,2\n", b"a, a\n1,2\n", b"a,\n1,2\n", b"alpha,1\nbravo,2\n", b'{"a": 1, "b": 2}\n{"a": 3, "b": 4}\n', b"\n", b"\0,\1\n1,2"):
+        for raw in (b"a,b\n", b"a\n1\n", b"a,b\n1\n", b"a,a\n1,2\n", b"a, a\n1,2\n", b"a ,a\n1,2\n", b"a,\n1,2\n", b"alpha,1\nbravo,2\n", b'{"a": 1, "b": 2}\n{"a": 3, "b": 4}\n', b"\n", b"\0,\1\n1,2"):
             self.assertEqual(names(raw), [], raw)
         got = {c[0]: c[2] for c in badfile.cases(b'a,b\r\nx,"1,5"\r\ny,2\r\n')}
         self.assertEqual(got["extra column"], b'a,b,twnote\r\nx,"1,5",twnote1\r\ny,2,twnote2\r\n')

@@ -216,8 +216,7 @@ def run(file, cmd, folder, only, timeout, as_json):
             gone = stay - tokens(r["after"]) if kind == "same" and r["after"] and not r["after"].startswith(data) else set()
             aside = bool(gone) and gone <= set().union(*map(tokens, r["rest"]))
             alike = r["code"] == base["code"] and (r["bare"] == base["bare"] or not steady)
-            wrote = r["code"] == base["code"] and r["after"] != data and base["after"] != raw
-            wrong = misplaced(base["after"], again["after"], r["after"]) if wrote and name in SHEETS[:2] else None
+            wrong = misplaced(base["after"], again["after"], r["after"]) if r["code"] == base["code"] and name in SHEETS[:2] else None
             if name in SHEETS and base["words"] == again["words"]:                 # a table shown in the order of the file is the same answer, another number is not
                 alike = r["code"] == base["code"] and not collections.Counter(base["words"]) - collections.Counter(r["words"])
                 alike = alike or r["bare"] == base["bare"] and go("good", raw)["words"] != base["words"]          # a clock that went on
@@ -227,7 +226,7 @@ def run(file, cmd, folder, only, timeout, as_json):
                 verdict, why = "LOST", f"{len(gone)} of {len(stay)} words that it keeps from the good file are gone: " + ", ".join(sorted(gone)[:5])
             elif wrong:
                 verdict, why = "SPOILS", f"the program wrote by position and not by name: {wrong}"
-            elif name == SHEETS[0] and wrote and r["after"] and keeps > .5 and not WORDS.search(new) and share(tokens(data) - good, r["after"]) < .5:
+            elif name == SHEETS[0] and r["code"] == base["code"] and r["after"] and keeps > .5 and not WORDS.search(new) and share(tokens(data) - good, r["after"]) < .5:
                 verdict, why = "LOST", "the column that a person added is gone, without a word"
             elif kind == "same" and r["code"] == base["code"] and r["after"] != data and added and share(added, again["after"]) >= .5 and (
                     share(added, r["after"]) < .5 or text_of(r["after"] or b"") is None):
