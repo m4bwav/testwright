@@ -34,6 +34,19 @@
 - CHECKS NOTHING can be wrong when the check sits in a helper that is no test support file by its name. Run the whole suite: with `-k` or `-x` a case that was left out counts as never run, and a note says so.
 - To repair: check the amount before the loop (`assert len(rows) == 3`), use `pytest.raises` instead of `try`/`except`, and `pytest.skip` when a tool is missing. Then break the code once and see the test fail. Jest and Vitest have a switch for it ([js](js.md)). Elsewhere put the check of the amount before each loop of assertions by hand.
 
+## Tests that nothing runs
+
+`TW lost <repo>` reads the commands of the CI workflows, follows them through make, tox, nox, npm scripts and shell scripts, and lists the Python tests they do not come to. It runs nothing. `--cmd "pytest tests"` (once per command) takes the place of the workflows. Without either it assumes `pytest` in the folder and says so. A `cd` holds for the later lines of the same step or shell script. A variable whose name ends in args, opts, options or flags is taken for more options; any other may be a folder, and then nothing under it is listed.
+
+- NOT RUN: no command comes to the file. Mostly a list of test files kept by hand, or a file beside the test folder.
+- TWICE: a second function of the same name in the same place takes the place of the first. Give one of them another name; the first may have been red since.
+- NOT SEEN: `unittest` does not run plain functions, pytest passes over a class whose name does not begin with `Test` or that has a constructor, and a script that calls its tests one by one forgets the new one.
+
+Measured on 40 public projects not used for tuning (4,591 test files): 33 had a test command it could read, and it named six places. Five were tests that nothing runs, one of them renamed on purpose; the sixth was a helper class with a method called `test_method`. In 59 projects before that it found a file of 15 tests in which pytest itself finds none, and five more in a class that starts with an underscore. In 85 repositories of one owner it found four with such tests, and in one of those two tests were red. A second session ran it on 17 more projects: no false alarm, and of seven cases hidden there by hand it found five, and six after a repair.
+
+- Left out on purpose: a file that a command, a `conftest.py` or a test that is run names, also when it is named to be ignored, and everything in a folder that is named in quotes. So a mention in a comment hides a lost file.
+- Not seen: other languages; a file behind a path the reader cannot resolve (`{env_site_packages_dir}/pkg`, `changedir` in tox, a folder with a space); tests a marker or `-k` leaves out; a job that never starts (`if: false`, a path filter); runners it does not know (`trial`, `nose2`, a home-made one). When it knows no command at all it exits with 2 and lists only TWICE.
+
 ## Pruning
 
 Agents add a test for every small change, and a suite that grows that way costs run time and upkeep without catching more. `TW weight <repo>` shows how heavy it is; `TW weight <repo> --base origin/main` shows what one change adds. The flags (over half the counted lines, over 400 net new test lines in a change) are prompts to look. Measured on six public repositories, two passed half: a skills repository whose weight was eval fixture trees, and a well-kept Go flag library at 51% with table tests. Rust files with inline `#[cfg(test)]` modules count as implementation, so the share there is a floor. The steps below are the test-audit method from mblode/agent-skills (MIT, adapted there from OpenClaw), rewritten; 20, 2 and 5 are its starting values.

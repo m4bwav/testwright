@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.8.0 (2026-12-29)
+
+- New `tw.py lost [DIR] [--cmd CMD ...] [--json]` (code in `scripts/lost.py`): Python tests that are written down and that nothing runs. It reads the commands of the CI workflows, follows them through make, tox, nox and scripts, and lists the files they do not come to, names defined twice, and classes and functions that the runner passes over. Reason: L-028 had happened again. Four of our repositories held tests that their CI never ran, and in one of them two were red. On 40 public projects not used for tuning, five of six findings were tests that nothing runs. The check by a second session on 17 other projects added `cd` over several lines, `uvx --with X tox`, `pixi`, a bare `pytest` under tox `commands`, `$(ARGS)` as options and `-stests`. Idea: Gerard Meszaros, *xUnit Test Patterns* (2007), ch. 17, "Lost Test" (R-20261229-1).
+- SKILL.md, section 4, and references/quality.md, "Tests that nothing runs".
+
 ## 0.7.0 (2026-12-29)
 
 - `tw.py run` (1800 s), `oldfail`, `newfail` and `polluter` (600 s) take `--timeout`. Tests that have not ended by then are ended with everything they started, and the command exits 3: neither a pass nor a failure. `oldfail` puts the files back first, and counts a hang of the old code as proof only when the fix needs less than a third of the limit. `run` shows what had been reported until then. Reason: a test that never ends held them for ever, and when the caller gave up the tests lived on (a run left behind held 150 GB of memory). Measured: a caller that gives up after 8 s left 10 of 10 programs running in 0.6.1 over these four commands and `serve`, none now.
