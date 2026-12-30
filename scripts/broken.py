@@ -23,7 +23,13 @@ from pathlib import Path
 
 GARBAGE = b"((( broken on purpose \x01 >>>\n"
 # What compilers and bundlers say. SyntaxError is not here: a test may meet one at run time, from JSON.parse for instance
-NO_BUILD = re.compile(r"\berror (?:CS|TS|FS|BC)\d+|\berror\[E\d+\]|\[build failed\]|COMPILATION ERROR|Transform failed with|encountered an unexpected token")
+NO_BUILD = re.compile(r"\berror (?:CS|TS|FS|BC)\d+|\berror\[E\d+\]|\[build failed\]|COMPILATION ERROR|Transform failed with|encountered an unexpected token"
+                      r"|Failed to parse source|\bat (?:wrapSafe|compileSourceTextModule) \(")       # the last two: Node.js while it loads a file
+COLOURS = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class NotThere(ValueError):
+    """The file is missing, but --setup may bring it"""
 
 
 def read_edits(text):
@@ -54,14 +60,16 @@ def read_edits(text):
     return edits
 
 
-def apply(edit, where):
+def apply(edit, where, tree):
     """({path: the broken text}, "file:line"), or a ValueError that says why the edit proves nothing"""
     texts, at = {}, None
     for name, old, new in edit["changes"]:
         path = (where / name).resolve()
+        if tree not in path.parents:
+            raise ValueError(f"{name} lies outside the copy, so the edit would hit a real file: give its path relative to --dir")
         if path not in texts:
             if not path.is_file():
-                raise ValueError(f"{name} is not there")
+                raise NotThere(f"{name} is not there")
             texts[path] = path.read_bytes().decode("utf-8", "surrogateescape")
         text = texts[path]
         if "\r\n" in text:
@@ -124,18 +132,26 @@ def run(edits_file, cmd, setup, cwd, timeout, as_json):
         where = tree / cwd.relative_to(root)
         env = runs.own_code(runs.own_code(dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), tree), where)      # no caches: an edit can keep size and second
 
-        ready, wrong = [], []
-        for e in edits:
-            try:
-                ready.append((e["name"], *apply(e, where)))
-            except ValueError as why:
-                wrong.append(f"'{e['name']}': {why}")
-        if wrong:
-            raise ValueError("nothing was run, repair the edits first:\n  " + "\n  ".join(wrong))
+        def fit(later=()):
+            """[(name, files, place)], or what is wrong with them all. Errors of a kind in `later` wait for --setup"""
+            ready, wrong = [], []
+            for e in edits:
+                try:
+                    ready.append((e["name"], *apply(e, where, tree)))
+                except later:
+                    pass
+                except ValueError as why:
+                    wrong.append(f"'{e['name']}': {why}")
+            if wrong:
+                raise ValueError("no test was run, repair the edits first:\n  " + "\n  ".join(wrong))
+            return ready
+
+        ready = fit(NotThere if setup else ())
         if setup:
             out, code = shrink.run(setup, where, timeout, env)
             if code:
                 raise ValueError(f"--setup ended with {code}: {tail(out)}")
+            ready = fit()               # it may have brought a submodule, written a file anew, or linked a real folder
         start = time.monotonic()
         out, code = shrink.run(cmd, where, timeout, env)
         took = time.monotonic() - start
@@ -153,7 +169,8 @@ def run(edits_file, cmd, setup, cwd, timeout, as_json):
             try:
                 for p, data in files.items():
                     p.write_bytes(data)
-                return shrink.run(cmd, where, limit, env)
+                out, code = shrink.run(cmd, where, limit, env)
+                return COLOURS.sub("", out), code
             finally:
                 for p, data in kept.items():
                     p.write_bytes(data)
@@ -161,7 +178,9 @@ def run(edits_file, cmd, setup, cwd, timeout, as_json):
         for name, files, at in ready:
             out, code = once(files)
             unbuilt = code and code != "timeout" and next((line for line in out.splitlines() if NO_BUILD.search(line)), None)
-            why = (f"it had not ended after {limit:.0f} s" if code == "timeout" else " ".join((unbuilt or shrink.signature(code, out)[3] or tail(out)).split())[:160]) if code else ""
+            kind = code and shrink.KIND.search(out)         # Vitest writes no stack trace that signature() knows, and a duration last
+            said = code and (shrink.signature(code, out)[1:2] == ("",) and kind and out[kind.start(1):].split("\n", 1)[0] or shrink.signature(code, out)[3])
+            why = (f"it had not ended after {limit:.0f} s" if code == "timeout" else " ".join((unbuilt and not unbuilt.lstrip().startswith("at ") and unbuilt or said or tail(out)).split())[:160]) if code else ""
             rows.append({"name": name, "at": at, "caught": bool(code) and not unbuilt, "built": not unbuilt, "by": why, "files": files})
             say(f"NO BUILD {name} ({at}), so no test saw it: {why}" if unbuilt else f"caught  {name}: {why}" if code else f"MISSED  {name} ({at})")
         seen = {p for r in rows if r["caught"] or not r["built"] for p in r["files"]}

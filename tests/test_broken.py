@@ -88,7 +88,7 @@ class Broken(unittest.TestCase):
                           ("== x\nshop.py\n-n * 2\n+n * (2\n", "does not compile")):
             code, out, err = self.broken(DOUBLE + edit, cmd="exit 9")
             self.assertEqual((code, out), (2, ""))
-            self.assertIn("nothing was run", err)
+            self.assertIn("no test was run", err)
             self.assertIn(why, err)
         for text, why in (("", "no edits"), ("shop.py\n-a\n", "line 1 "), ("== x\n-a\n", "line 2 "), ("== x\nshop.py\n", "needs a file"), ("== x\nshop.py\n+a\n", "at least one line with -")):
             code, _, err = self.broken(text)
@@ -133,6 +133,36 @@ class Broken(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("NO BUILD twice the price (shop.py:5), so no test saw it: shop.cs(5,9): error CS1525: Invalid term\n0 of 1 caught", out)
         self.assertEqual(self.broken(DOUBLE + LIMIT)[0], 1)
+
+    def test_node_and_vite_say_it_in_their_own_way(self):
+        for said in ("\x1b[31m\x1b[1mError\x1b[22m: Failed to parse source for import analysis because", "SyntaxError: missing )\n    at compileSourceTextModule (node:internal/x:1:2)",
+                     "SyntaxError: missing )\n    at wrapSafe (node:internal/x:1:2)"):
+            self.file("check.py", "import shop\nif shop.price(3) != 6:\n    raise SystemExit(%r)\n" % said)
+            code, out, _ = self.broken(DOUBLE)
+            self.assertEqual(code, 2, out)
+            self.assertIn("NO BUILD twice the price (shop.py:5), so no test saw it: " + ("Error: Failed to parse" if "Failed" in said else "SyntaxError: missing )"), out)
+        self.file("check.py", "import shop\nif shop.price(3) != 6:\n    raise SystemExit('AssertionError: 9 is not 6\\n \u276f x.test.js:3\\n Duration 2 ms')\n")
+        self.assertIn("caught  twice the price: AssertionError: 9 is not 6\n", self.broken(DOUBLE)[1])
+        self.file("check.py", "import shop\nif shop.price(3) != 6:\n    raise SystemExit('SyntaxError: Unexpected token\\n    at JSON.parse (<anonymous>)')\n")
+        self.assertEqual(self.broken(DOUBLE)[0], 0)
+
+    def test_a_file_outside_the_copy_is_refused(self):
+        """An absolute path broke the real file while the tests ran, and it stayed broken when the program was killed"""
+        for name in (self.dir / "shop.py").as_posix(), "../../" + self.dir.parent.name + "/repo/shop.py":
+            self.file("check.py", TEST + "assert 'n * 2' in open(%r).read(), 'the real file was hit'\n" % str(self.dir / "shop.py"))
+            code, out, err = self.broken("== x\n%s\n-n * 2\n+n * 3\n" % name)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("shop.py lies outside the copy", err)
+
+    def test_the_setup_brings_the_file(self):
+        """A submodule is empty in the copy until --setup fetches it"""
+        self.file("check.py", "import sys\nsys.path.insert(0, 'lib')\nimport calc\nassert calc.f() == 1\n")
+        setup = PY + " -c \"import os; os.mkdir('lib'); open('lib/calc.py', 'w').write('def f():\\n    return 1')\""
+        edit = "== one\nlib/calc.py\n-return 1\n+return 2\n"
+        code, out, err = self.broken(edit, "--setup", setup)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("lib/calc.py is not there", self.broken(edit)[2])
+        self.assertIn("lib/calc.py is not there", self.broken(edit, "--setup", PY + " -c 1")[2])
 
     def test_setup_subfolder_windows_lines_and_two_places(self):
         self.file(".gitignore", "deps.py\n")
