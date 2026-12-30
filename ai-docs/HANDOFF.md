@@ -14,7 +14,7 @@ Tests: `python tests/parallel.py`, about a minute.
 Open:
 - `lost` reads Python only. A list of test files kept by hand exists in JavaScript and .NET too (a project missing from the solution).
 - The eval cases `wrongtest` and `decoy-skill-evals` have not been run with an agent.
-- `lint` misses a list comprehension of `X.__new__(X)`.
+- `lint` and objects built with `X.__new__(X)`. It misses a list comprehension of them, a method taken without calling it (`f = X.__new__(X).m`), an object that takes over the state of an object of another class, and one of two objects when the other is only passed on. After `Base.__init__(x)` it speaks only when the file tells by its imports that `Base` is another class: a class that comes as an argument, from `self` or from a call stays quiet. It wrongly flags a class that has no constructor of its own, because the test file does not show that (the finding says so), and a class of the test file when a helper gets it as an argument or `type(...)` makes it and no `__init__` is called.
 - `spec` does not find functions inside functions, nor functions in languages without braces apart from Python, and says that nobody calls a function when the callers are in files that git ignores.
 - Trigger proxy evals; a Unity or .NET fixture case where the baseline is weaker.
 - `serve` has no limit for the command itself (`--timeout` is the wait for the port). `broken` makes one run per line, one after the other.
