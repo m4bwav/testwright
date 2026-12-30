@@ -127,14 +127,14 @@ def find(text):
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError):
         return []
-    local = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
-    methods = {id(f): c for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for f in c.body
-               if isinstance(f, FUNCS)}
-    named = [(n, ast.Name(a.asname), ast.Name(a.name)) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+    every = list(ast.walk(tree))
+    local = {n.name for n in every if isinstance(n, ast.ClassDef)}
+    methods = {id(f): c for c in every if isinstance(c, ast.ClassDef) for f in c.body if isinstance(f, FUNCS)}
+    named = [(n, ast.Name(a.asname), ast.Name(a.name)) for n in every if isinstance(n, ast.ImportFrom)
              for a in n.names if a.asname]
     named += [(n, t, v) for n in tree.body if isinstance(n, ast.Assign) for t, v in _pairs(n)]
     out = set()
-    for fn in (n for n in ast.walk(tree) if isinstance(n, FUNCS)):
+    for fn in (n for n in every if isinstance(n, FUNCS)):
         owner = methods.get(id(fn))
         first = fn.args.args[0].arg if owner and fn.args.args else None
         nodes = list(_own(fn))
