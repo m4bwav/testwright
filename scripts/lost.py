@@ -112,6 +112,7 @@ def reach(repo, seeds):
                 key = (re.match(r"\s*([\w.-]+)\s*=", line) or [0, key])[1]                 # a word alone is a package under deps, a command under commands
                 if INSTALL.search(line) and not re.search(r"&&|;", line):
                     continue
+                spans = []
                 for m in RUNNER.finditer(line):
                     if INSTALL.search(line[:m.start()].split("&&")[-1].split(";")[-1]):
                         continue
@@ -119,6 +120,7 @@ def reach(repo, seeds):
                         continue                                                       # an import, not a command
                     if re.match(r"\s*(?:import|from)\s", line) or (config and not key.startswith("command") and re.match(r"\s*[\"']?\w[\w-]*[\"']?\s*[:=]?\s*$", line)):
                         continue
+                    spans.append(m.span())
                     commands.append((m.lastgroup and next(k for k in ("pytest", "unittest", "django") if m.group(k)), here, words(m.group("args")), name))
                 for tool, files in TOOLS.items():
                     if re.search(STARTER % tool, line):
@@ -132,6 +134,8 @@ def reach(repo, seeds):
                 for m in re.finditer(r"[\w./\\-]+", line):
                     f = norm(here, m.group(0)) if len(m.group(0)) < 300 else None
                     f = f if f in repo.known else norm("", m.group(0)) if len(m.group(0)) < 300 else None
+                    if f in repo.known and f.endswith(".py") and any(a <= m.start() < b for a, b in spans):
+                        continue                                                       # the runner loads it, python does not start it
                     if f in repo.known and f not in seen and not name.endswith(".toml") and (FOLLOW.search(f) or repo.text(f).startswith("#!")):
                         seen.add(f)
                         todo.append((f, here, repo.text(f)))
@@ -299,8 +303,8 @@ def look(root, given=()):
             stem = f.split("/")[-2] if stem == "__init__" and "/" in f else stem
             named = listed.get(stem, set()) - {f}
             named = named or {n for d in f.split("/")[:-1] if not COMMON.match(d) for n in folders.get(d, ())}
-            if hits or named:
-                by[f] = {c[0] for c in hits} | ({"named"} if named else set())
+            if hits or named:                                                          # to be named by the command that runs it says nothing more
+                by[f] = {c[0] for c in hits} | ({"named"} if named - {c[3] for c in hits} else set())
                 note(f, repo.text(f))
                 grown = True
     direct = sorted(f for f in ran if f in trees)                                      # test files that a command starts by name
