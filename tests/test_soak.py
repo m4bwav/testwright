@@ -159,6 +159,15 @@ class Soak(unittest.TestCase):
         self.assertEqual(d["samples"][-1]["handles"] - d["samples"][0]["handles"], 32, d)  # 40 in each of 8 blocks, one in 10 of them
         self.assertEqual((code, d["verdicts"]["handles"]["verdict"]), (1, "LEAK"))
 
+    def test_too_few_requests_are_no_pass(self):
+        code, out, _ = self.soak("files", n=9)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Too small to see with -n 9: 1.25 handles", out)
+        self.assertIn("Too few requests for any verdict", out)
+        code, out, _ = self.soak("clean", "--url", "http://127.0.0.1:PORT/leak", n=90)
+        self.assertIn("0.25 handles", out)
+        self.assertIn("to one of the pages", out)
+
     def test_one_address_that_always_fails(self):
         code, out, _ = self.soak("clean", "--url", "http://127.0.0.1:PORT/bad", n=90)
         self.assertEqual(code, 2, out)

@@ -268,7 +268,9 @@ def report(rows, made, errors, as_json, allow, urls=()):
     per = made // (BLOCKS + 1)
     late = per * (BLOCKS - BLOCKS // 2)
     program = rows[-1]["program"]
-    unseen = {name: round((LUMP if name == "memory" else floor) / late, 4) for name, floor in FLOOR.items()}
+    pages = len(urls or [1])
+    unseen = {name: round((LUMP if name == "memory" else floor) * pages / late, 4) for name, floor in FLOOR.items()}
+    short = unseen["handles"] >= 1
     out = {"requests": made, "failed": sum(errors.values()), "errors": errors, "program": program, "unseen_per_request": unseen, "samples": rows, "verdicts": {}}
     for name, floor in FLOOR.items():
         v = [r[name] for r in rows]
@@ -278,7 +280,7 @@ def report(rows, made, errors, as_json, allow, urls=()):
     words = {v["verdict"] for v in out["verdicts"].values()}
     each = {u: sum(c for k, c in errors.items() if k.endswith(" from " + u)) for u in urls or ()}
     mostly = out["failed"] * 2 > made or any(c * 2 > made // len(each) for c in each.values())
-    code = 1 if "LEAK" in words else 2 if "UNSURE" in words or (mostly and not allow) else 0
+    code = 2 if short else 1 if "LEAK" in words else 2 if "UNSURE" in words or (mostly and not allow) else 0
     out["exit"] = code
     if as_json:
         print(json.dumps(out, indent=2))
@@ -292,7 +294,9 @@ def report(rows, made, errors, as_json, allow, urls=()):
         print(line)
     print(f"{made} requests" + (f", {out['failed']} failed: " + ", ".join(f"{k} x{c}" for k, c in errors.items()) if errors else ""))
     print(f"Too small to see with -n {made}: {unseen['handles']:g} handles, {unseen['memory'] / 1024:.2f} KB or "
-          f"{unseen['threads']:g} threads for each request.")
+          f"{unseen['threads']:g} threads for each request" + (" to one of the pages." if pages > 1 else "."))
+    if short:
+        print(f"Too few requests for any verdict: a file left open by every request would not show. Use -n {90 * pages} or more.")
     if "LEAK" in words:
         print("Still rising at the end. A cache that is not full yet looks the same: if it has a limit, run past it with -n.")
     if "NOT JUDGED" in words:
