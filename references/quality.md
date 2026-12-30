@@ -51,10 +51,10 @@ Measured on 40 public projects not used for tuning (4,591 test files): 33 had a 
 
 `TW badfile FILE --cmd "app {}"` puts a damaged copy in place of `{}`, once per case, and reads the answer and the file afterwards. Your file is never changed. When the program finds its file by itself, give it a folder: `TW badfile state.json --dir fixtures/home --cmd "set APP_HOME={dir}&& app add x"` (`APP_HOME={dir} app add x` outside Windows) copies the folder for each case and runs there. Use the command that writes; reading alone cannot lose anything. It runs the command about 15 times, so never one that sends, pays or deletes elsewhere.
 
-- LOST: the file still held readable data, and the program wrote a new one over it. Mostly `except: data = {}` in front of a save. Stop with a message, or put the old file beside the new one first. A byte order mark is enough to set it off, and Windows PowerShell writes one (`-Encoding utf8`).
+- LOST: the file still held readable data, and the program wrote a new one over it, or dropped part of it (the answer names the words). Mostly `except: data = {}` in front of a save. Stop with a message, or put the old file beside the new one first. A byte order mark is enough to set it off, and Windows PowerShell writes one (`-Encoding utf8`).
 - SPOILS: the line it added stands at the end of the last one, or in another encoding than the rest.
 - UNSAVED: it ended well and wrote nothing. OTHER: the same content in another form gave another answer. HANGS and CRASH: as they say.
-- `trace`: a raw stack trace, but the file was missing or locked, and the trace names that. `quiet`: no word about the damage. An empty file may be a fine start; an answer from half a file is not. Both are for you to judge and do not turn the exit code.
+- `trace`: a raw stack trace, but the file was missing or locked, and the trace names that. `quiet`: no word about the damage, or about the old file it set aside. An empty file may be a fine start; an answer from half a file is not. Both are for you to judge and do not turn the exit code.
 
 How far to trust it. LOST and SPOILS: all six on 18 programs were real. OTHER: read it; a program that prints a random word looks the same. It cannot see a value read wrongly and not printed, a file it was not given, a full disk, or a cut that leaves valid text (a CSV file that ends early is `quiet`).
 

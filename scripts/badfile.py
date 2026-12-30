@@ -108,6 +108,9 @@ def run(file, cmd, folder, only, timeout, as_json):
         raise ValueError("put {} in --cmd where the file goes, or name the folder that holds it with --dir: the command must read the copy, not your file")
     if root and sum(p.stat().st_size for p in root.rglob("*") if p.is_file()) > LIMIT:
         raise ValueError(f"--dir {root} holds more than {LIMIT // 1_000_000} MB, and it is copied for every case: make a small folder for the test")
+    plain = os.path.normcase(cmd).replace("\\", "/")
+    if os.path.normcase(file).replace("\\", "/") in plain:
+        raise ValueError(f"--cmd names {file} itself, so it would write there and not to the copy: put {{}} in its place")
     raw = file.read_bytes()
     if not raw:
         raise ValueError(f"{file.name} is empty: give a good file with content")
@@ -138,12 +141,16 @@ def run(file, cmd, folder, only, timeout, as_json):
             rest = [p.read_bytes() for p in home.rglob("*") if p.is_file() and p != path and not (root and (root / p.relative_to(home)).is_file()
                     and (root / p.relative_to(home)).read_bytes() == p.read_bytes())]
             return {"case": name, "code": code, "out": out, "bare": bare(out), "after": after, "rest": rest, "s": took}
-        base, again = go("good", raw), go("good", raw)
+        base = go("good", raw)
+        if file.read_bytes() != raw:
+            raise ValueError(f"the command changed {file} itself and not the copy: it finds its file in a way that --dir does not reach. Undo that one run by hand")
+        again = go("good", raw)
         if base["code"] == "timeout":
             raise ValueError(f"the command does not end on the good file within {timeout:g} s")
         if CRASH.search(base["out"]):
             raise ValueError("the command crashes on the good file: " + base["out"].strip().splitlines()[-1][:200])
         steady = base["bare"] == again["bare"]
+        stay = good & tokens(base["after"]) & tokens(again["after"])           # what the program keeps when all is well
         known = set(base["bare"].splitlines()) | set(again["bare"].splitlines())
         fresh = go("missing", None)                                            # what a new file holds anyway proves nothing about the old one
         own, added = good - tokens(fresh["after"]), tokens(base["after"]) - good
@@ -154,9 +161,13 @@ def run(file, cmd, folder, only, timeout, as_json):
             new = "\n".join(line for line in r["bare"].splitlines() if line not in known)
             said = [line for line in r["out"].splitlines() if line.strip() and NUMBER.sub("#", line).strip() not in known]
             first = said[0] if said else "nothing printed"
+            gone = stay - tokens(r["after"]) if kind == "same" and r["after"] and not r["after"].startswith(data) else set()
+            aside = bool(gone) and gone <= set().union(*map(tokens, r["rest"]))
             alike = r["code"] == base["code"] and (r["bare"] == base["bare"] or not steady)
             if was and keeps > .5 and share(was, r["after"]) < .5 and not (r["after"] or b"").startswith(data) and not any(share(was, b) > .5 for b in r["rest"]):
                 verdict, why = "LOST", "the file held readable data, and the program wrote over it" if r["after"] is not None else "the program deleted it"
+            elif gone and not aside:
+                verdict, why = "LOST", f"{len(gone)} of {len(stay)} words that it keeps from the good file are gone: " + ", ".join(sorted(gone)[:5])
             elif kind == "same" and r["code"] == base["code"] and r["after"] != data and added and share(added, again["after"]) >= .5 and (
                     share(added, r["after"]) < .5 or text_of(r["after"] or b"") is None):
                 verdict, why = "SPOILS", "what the program added cannot be read back: the file now holds two encodings"
@@ -169,6 +180,8 @@ def run(file, cmd, folder, only, timeout, as_json):
             elif CRASH.search(r["out"]) or isinstance(r["code"], int) and (0xC0000000 <= r["code"] <= 0xCFFFFFFF if os.name == "nt" else r["code"] < 0 or r["code"] in (134, 139)):
                 # without the file, or without the right to it, a raw trace is ugly and still names the reason
                 verdict, why = "trace" if kind == "held" or name == "missing" else "CRASH", (REASON.findall(r["out"]) or r["out"].strip().splitlines() or [f"exit code {r['code']}"])[-1]
+            elif aside and not WORDS.search(new):
+                verdict, why = "quiet", "it began a new file and left the old content beside it, without a word"
             elif kind != "damaged" and not alike and not (r["code"] and WORDS.search(new)):
                 verdict, why = "OTHER", first
             elif kind == "damaged" and r["code"] == base["code"] and not WORDS.search(new) and not (data is None and r["after"]):

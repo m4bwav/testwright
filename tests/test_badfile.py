@@ -66,6 +66,41 @@ class BadFile(unittest.TestCase):
         code, v = self.verdicts(FORGETS.replace("except Exception: d", "except Exception:\n    import shutil; shutil.copy(sys.argv[1], sys.argv[1] + '.bad'); d"))
         self.assertNotIn("LOST", v.values())
 
+    def test_the_copy_set_aside_is_named(self):
+        app = FORGETS.replace("except Exception: d", "except Exception:\n    import shutil; shutil.copy(sys.argv[1], sys.argv[1] + '.bad'); SAY; d")
+        rows = self.go(app.replace("SAY", "pass"), "--json", "--only", "UTF-16", "byte order mark")[1]
+        self.assertEqual({r["verdict"] for r in rows.values()}, {"quiet"})
+        self.assertIn("left the old content beside it", rows["UTF-16"]["why"])
+        rows = self.go(app.replace("SAY", "print('unreadable, set aside')"), "--json", "--only", "UTF-16")[1]
+        self.assertNotEqual(rows["UTF-16"]["verdict"], "quiet")
+
+    def test_one_row_that_goes_missing(self):
+        f = self.dir / "rows.csv"
+        f.write_bytes(b"alpha,1\nbravo,2\ncharlie,3\ndelta,4\n")
+        app = """import sys
+rows = [r for r in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines() if r.isascii()]
+open(sys.argv[1], "w", encoding="utf-8").write("\\n".join(rows + ["zulu,26"]) + "\\n"); print("added")
+"""
+        code, rows, text = self.go(app, "--json", file=f)
+        self.assertEqual((code, rows["byte order mark"]["verdict"], rows["other line ends"]["verdict"]), (1, "LOST", "ok"), text)
+        self.assertIn("1 of 4 words", rows["byte order mark"]["why"])
+        self.assertIn("alpha", rows["byte order mark"]["why"])
+
+    def test_the_real_file_is_out_of_reach(self):
+        home = self.dir / "home"
+        home.mkdir()
+        f = home / "s.json"
+        f.write_text(GOOD, encoding="utf-8")
+        before = f.read_bytes()
+        for path in {str(f), str(f).replace("\\", "/"), str(f).upper() if os.name == "nt" else str(f)}:
+            code, _, text = self.go(FORGETS, "--dir", str(home), file=f, cmd=f'"{sys.executable}" "{self.dir / "app.py"}" "{path}"')
+            self.assertEqual((code, f.read_bytes()), (2, before))
+            self.assertIn("itself", text)
+        app = f"import json, sys\np = r'{f}'\nd = json.load(open(p)); d['items'].append('x'); open(p, 'w').write(json.dumps(d)); print('ok')"
+        code, _, text = self.go(app, "--dir", str(home), file=f, cmd=f'"{sys.executable}" "{self.dir / "app.py"}"')
+        self.assertEqual((code, json.loads(f.read_text(encoding="utf-8"))["items"].count("x")), (2, 1))
+        self.assertIn("Undo that one run", text)
+
     def test_a_careful_program_passes_every_case(self):
         code, rows, text = self.go(CAREFUL, "--json")
         self.assertEqual((code, {r["verdict"] for r in rows.values()}), (0, {"ok"}), text)
