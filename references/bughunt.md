@@ -15,7 +15,7 @@ A hunt is a loop. Each round picks a strategy, runs it for a time box, confirms 
 7. **Grow.** For each confirmed bug, find the root cause (when it worked before, `TW bisect` names the commit) and add a sibling hunt: `TW hunt variant <name> --parent <strategy> --how "<the cause, searched everywhere>"`. Seeds that found bugs go into the fuzz corpus. A bug found by hand becomes a regression test (prove it with `TW oldfail` once fixed).
 8. **Review.** `TW hunt report` after every few rounds: bugs per hour by strategy, dry strategies, untried ones, last lessons. Retire a strategy by hand (`"retired": true` in the ledger) only with a reason in its lessons.
 
-Stop when the bugs per hour of the best strategy fall well below the first rounds, or the time budget ends. Report bugs with severity, repro, the strategy that found it and the suspected cause. Never fix during a hunt unless asked; a hunt finds.
+Stop when the bugs per hour of the best strategy fall well below the first rounds, or the time budget ends. Report bugs with severity, repro, the strategy that found it and the suspected cause, and say which parts nobody looked at. Never fix during a hunt unless asked; a hunt finds.
 
 ## Oracles (how you know it is a bug)
 
@@ -30,7 +30,7 @@ Crashes, exceptions, sanitizer reports, error logs and console errors are free o
 - **Website or web app:** crawl every route with console and network capture (Playwright, `TW serve` for the dev server), forms with boundary and hostile input, back button, refresh and double submit mid-flow, two tabs on one record, other users' ids, slow and offline network, visual diff across sizes and themes.
 - **API:** schema-driven fuzzing (Schemathesis for OpenAPI or GraphQL), stateful sequences (create, delete, then use), auth and permission abuse, concurrency on one resource, pagination and limit edges.
 - **Game:** bot exploration (random, then curiosity-driven: reward reaching states not seen before) that flags stuck, out of bounds, falling through geometry, NaN positions, softlocks and frame spikes; state sequences that interrupt (pause, save, quit mid-action); save and load round trips across versions; economy exploits (duplication, negative prices, stacking); `TW model` for flow tables. Map coverage does not mean code coverage: also log which handlers ran. See [games](games.md).
-- **CLI or app:** every command and flag combination (pairwise), bad paths, unicode and spaces in paths, no permissions, piped and non-TTY output, interrupted runs.
+- **CLI or app:** every command and flag combination (pairwise), bad paths, unicode and spaces in paths, no permissions, piped and non-TTY output, interrupted runs, and each file it keeps, damaged: `TW badfile`.
 
 ## What makes the hunt self-improving
 

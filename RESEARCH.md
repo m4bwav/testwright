@@ -38,6 +38,14 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261229-2 · 2026-12-29 · Files that somebody else touched
+- Summary: Elisabeth Hendrickson, *Explore It!* (Pragmatic Bookshelf, 2013), ch. 9: programs treat a file as if nobody else touched it, so take each one away, empty it, damage it, lock it, take the rights. Tried as a command on 20 calls of 18 programs (ours, npm, git, node and seven from PyPI), 237 runs: 42 cases flagged, 36 of them raw crashes, 3 LOST and 3 SPOILS, all six with exit code 0. The first count of loss compared all words and missed the worst program, because a new empty file holds the same field names; now a run without the file says what a new file holds anyway. A third set of six programs, run once with the code frozen, had 4 false alarms in 24 (ids that change with each run, and a good file that was none); after the repair the same set, with a proper file and one program more, had 20 flagged and none of them false.
+- Not used: a state model drawn as a table, whose empty cells nobody has decided (ch. 8; it would fit `tw.py model`), charters in three parts (ch. 2). Unverified book rule taken over: the report says what was not looked at (ch. 13).
+- Track: practice
+- Sources: the book; the programs named, as installed on 2026-12-29
+- Magnitude: moderate
+- Applied: `tw.py badfile`, `scripts/badfile.py`, SKILL.md section 4, references/quality.md, references/bughunt.md
+
 ### R-20261229-1 · 2026-12-29 · Lost tests: written down, and run by nothing
 - Summary: Gerard Meszaros, *xUnit Test Patterns* (Addison-Wesley, 2007), names in ch. 17 a cause of bugs in production that no green run shows: a test the runner does not find, for a wrong name or a missing entry in a list. The remedies there are discovery by the runner and a count of the tests. Tried on our own repositories and 99 public Python projects by reading their CI commands. It still happens in well-kept projects: Mopidy has a file of four classes called `...Test`, in which pytest collects nothing; Werkzeug, Rich, Pexpect, pyparsing and PyMySQL have single tests that never run. Precision on the last 40 projects, looked at once: five of six.
 - Not used: reverse order and a second run as probes for tests that lean on each other (ch. 16; `polluter` starts from a known victim), one value for two unrelated inputs (ch. 27). Both untested here.

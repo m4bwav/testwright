@@ -91,6 +91,9 @@ Commands:
                                 stand in for the language model CMD asks (Ollama, OpenAI, Anthropic, or a program
                                 such as claude with --cli), answer badly 12 to 17 ways, and list the replies that
                                 it takes for a yes; exit 1 when any, 2 when its output is neither yes nor no
+  badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]
+                                run CMD on damaged copies of a FILE it reads (cut off, empty, zero bytes, other
+                                encoding, read-only, locked): which crash it, hang it, or are written over
   invented PATH... [--all] [--mixed] [--json]
                                 random numbers returned as measurements (a stubbed latency, accuracy or
                                 coverage) in JavaScript, TypeScript and Python; exit 1 when any
@@ -1257,6 +1260,8 @@ def main(argv=None):
     p.add_argument("--no"); p.add_argument("--acts"); p.add_argument("--env", action="append", default=[]); p.add_argument("--cli", action="append", default=[])
     p.add_argument("--model", action="append", default=[]); p.add_argument("--only", nargs="+"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("badfile"); p.add_argument("file"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--dir")
+    p.add_argument("--only", nargs="+"); p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("quieted"); p.add_argument("patch", nargs="?"); p.add_argument("--base"); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
@@ -1350,6 +1355,9 @@ def main(argv=None):
         if a.cmd == "spec":
             import spec
             return spec.run(a.targets, a.callers, a.json)
+        if a.cmd == "badfile":
+            import badfile
+            return badfile.run(a.file, a.test_cmd, a.dir, a.only, a.timeout, a.json)
         if a.cmd == "badmodel":
             import badmodel
             return badmodel.run(a.test_cmd, a.yes, a.no, a.acts, a.env, a.cli, a.model, a.only, a.dir, a.timeout, a.json)

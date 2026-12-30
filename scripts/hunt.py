@@ -34,7 +34,7 @@ CATALOG = {
     "bug-siblings": ("any", 3, "from a confirmed bug: find its root cause, then every other place with the same cause (same call, same pattern, copied code)"),
     "churn-hotspots": ("any", 2, "hunt in files with the most recent commits and fixes; bugs cluster where code changes"),
     "doc-vs-behaviour": ("framework cli api", 2, "do what the docs, README, types and examples say; every mismatch is a bug in one of them"),
-    "error-paths": ("any", 2, "force each error branch (fault injection, kill the dependency, throw from a mock) and check recovery"),
+    "error-paths": ("any", 2, "force each error branch (fault injection, kill the dependency, throw from a mock, damage its files with tw.py badfile) and check recovery"),
     "game-bot-explore": ("game", 3, "bot with random or curiosity-driven inputs; flag stuck, out of bounds, falling through floors, NaN positions, softlocks, frame spikes"),
     "game-economy-exploit": ("game", 2, "look for infinite money, duplication, negative prices, stacking buffs, sequence breaks"),
     "visual-diff": ("web game app", 2, "screenshots across sizes, themes and languages compared to a baseline; clipped text, overlap, missing assets"),

@@ -47,6 +47,17 @@ Measured on 40 public projects not used for tuning (4,591 test files): 33 had a 
 - Left out on purpose: a file that a command, a `conftest.py` or a test that is run names, also when it is named to be ignored, and everything in a folder that is named in quotes. So a mention in a comment hides a lost file.
 - Not seen: other languages; a file behind a path the reader cannot resolve (`{env_site_packages_dir}/pkg`, `changedir` in tox, a folder with a space); tests a marker or `-k` leaves out; a job that never starts (`if: false`, a path filter); runners it does not know (`trial`, `nose2`, a home-made one). When it knows no command at all it exits with 2 and lists only TWICE.
 
+## Files that are damaged
+
+`TW badfile FILE --cmd "app {}"` puts a damaged copy in place of `{}`, once per case, and reads the answer and the file afterwards. Your file is never changed. When the program finds its file by itself, give it a folder: `TW badfile state.json --dir fixtures/home --cmd "set APP_HOME={dir}&& app add x"` (`APP_HOME={dir} app add x` outside Windows) copies the folder for each case and runs there. Use the command that writes; reading alone cannot lose anything. It runs the command about 15 times, so never one that sends, pays or deletes elsewhere.
+
+- LOST: the file still held readable data, and the program wrote a new one over it. Mostly `except: data = {}` in front of a save. Stop with a message, or put the old file beside the new one first. A byte order mark is enough to set it off, and Windows PowerShell writes one (`-Encoding utf8`).
+- SPOILS: the line it added stands at the end of the last one, or in another encoding than the rest.
+- UNSAVED: it ended well and wrote nothing. OTHER: the same content in another form gave another answer. HANGS and CRASH: as they say.
+- `trace`: a raw stack trace, but the file was missing or locked, and the trace names that. `quiet`: no word about the damage. An empty file may be a fine start; an answer from half a file is not. Both are for you to judge and do not turn the exit code.
+
+How far to trust it. LOST and SPOILS: all six on 18 programs were real. OTHER: read it; a program that prints a random word looks the same. It cannot see a value read wrongly and not printed, a file it was not given, a full disk, or a cut that leaves valid text (a CSV file that ends early is `quiet`).
+
 ## Pruning
 
 Agents add a test for every small change, and a suite that grows that way costs run time and upkeep without catching more. `TW weight <repo>` shows how heavy it is; `TW weight <repo> --base origin/main` shows what one change adds. The flags (over half the counted lines, over 400 net new test lines in a change) are prompts to look. Measured on six public repositories, two passed half: a skills repository whose weight was eval fixture trees, and a well-kept Go flag library at 51% with table tests. Rust files with inline `#[cfg(test)]` modules count as implementation, so the share there is a floor. The steps below are the test-audit method from mblode/agent-skills (MIT, adapted there from OpenClaw), rewritten; 20, 2 and 5 are its starting values.
