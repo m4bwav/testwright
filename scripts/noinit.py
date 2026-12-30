@@ -58,9 +58,11 @@ def _is(node, name):
 
 
 def _bound(nodes):
-    """{name: [what it is bound to]} in one scope: an import path, the value of an assignment, or None for all else (a loop,
-    an argument, `with`, a class or function defined here)."""
+    """{name: [what it is bound to]} in one scope: an import path, the value of an assignment, the tuple or list a loop goes
+    through, or None for all else (an argument, `with`, a class or function defined here)."""
     values = {id(t): v for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) for t, v in _pairs(n)}
+    values.update((id(n.target), n.iter) for n in nodes if isinstance(n, (ast.For, ast.comprehension))
+                  and isinstance(n.iter, (ast.Tuple, ast.List)))
     out = collections.defaultdict(list)
     for n in nodes:
         if isinstance(n, ast.Import):
@@ -83,25 +85,30 @@ def _bound(nodes):
 
 
 def _paths(node, scopes, seen=()):
-    """The import paths node can stand for, {'app.X'} for `X` after `from app import X`; empty when the file does not tell."""
+    """The import paths node can stand for: {'app.X'} for `X` after `from app import X`, {'app.?'} for `getattr(app, name)`.
+    Empty when the file does not tell."""
+    if isinstance(node, str):
+        return {node}
     rest = ""
     while isinstance(node, ast.Attribute):
         node, rest = node.value, f".{node.attr}{rest}"
-    if (isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("importorskip", "import_module")
-            and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-        return {node.args[0].value + rest}
-    at = next((k for k, s in enumerate(scopes) if isinstance(node, ast.Name) and node.id in s), None)
-    if at is None or node.id in seen or len(seen) > 4:
+    if isinstance(node, ast.Call):
+        called, args = ast.unparse(node.func), node.args
+        text = [a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else None for a in args]
+        if called.split(".")[-1] in ("importorskip", "import_module") and args and text[0]:
+            return {text[0] + rest}
+        if called == "getattr" and len(args) == 2:
+            return {f"{p}.{text[1] or '?'}{rest}" for p in _paths(args[0], scopes, seen)}
         return set()
-    out = set()
-    for value in scopes[at][node.id]:
-        if isinstance(value, ast.Constant):
-            continue  # `X = None` where the import failed
-        found = {value} if isinstance(value, str) else _paths(value, scopes[at:], (*seen, node.id)) if value else set()
-        if not found:
-            return set()
-        out |= found
-    return {p + rest for p in out}
+    if isinstance(node, ast.Name) and node.id not in seen and len(seen) < 5:
+        at = next((k for k, s in enumerate(scopes) if node.id in s), len(scopes))
+        scopes, seen = scopes[at:], (*seen, node.id)
+        maybe = [v for v in scopes[0][node.id] if not isinstance(v, ast.Constant)] if scopes else []  # not `X = None`
+    else:
+        maybe = ([node.body, node.orelse] if isinstance(node, ast.IfExp) else
+                 node.elts if isinstance(node, (ast.Tuple, ast.List)) else [])
+    found = [_paths(v, scopes, seen) for v in maybe]
+    return {p + rest for f in found for p in f} if all(found) else set()
 
 
 def _another(built, base):
@@ -109,7 +116,7 @@ def _another(built, base):
     `from .shop import X` can be any package."""
     def one(p, q):
         p, q = p.split("."), q.split(".")
-        return p[-1] == q[-1] and (p[0] == q[0] or not (p[0] and q[0]))
+        return (p[-1] == q[-1] or "?" in (p[-1], q[-1])) and (p[0] == q[0] or not (p[0] and q[0]))
     return bool(built and base) and not any(one(p, q) for p in built for q in base)
 
 
