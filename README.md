@@ -55,6 +55,7 @@ python scripts/tw.py shrink failing.json --cmd "python app.py {}"
 python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"
 python scripts/tw.py perf --cmd "python bench.py" --base origin/main
 python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'
+python scripts/tw.py sometimes --cmd "pytest tests/test_x.py" --base HEAD
 python scripts/tw.py badfile state.json --cmd "python app.py add {}"
 ```
 

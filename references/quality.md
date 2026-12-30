@@ -20,6 +20,7 @@
    - Red on one branch only, or on every rerun: that is a regression, not a flake.
    - A real wait ends when the state is there and gives up at a deadline in time, 10 s or more. 100 tries of 10 ms are a budget of one second that nobody wrote down, and a busy runner uses it up. Wait for every state the test asserts afterwards.
    - A larger timeout, a retry or a skip on one system hides the wait. Take the wait out: a fake clock, an event, or a file the test writes when the helper may go on.
+   - Count before you change anything: `TW sometimes --cmd "pytest tests/test_x.py -s"`, 20 runs. See "A failure that comes and goes" below.
    - Prove the repair both ways. Make the suspected timer or helper much slower: the test must still pass. Make the state impossible: the test must fail with a message that names what it waited for.
 5. Slow tests: `TW slow`. Over a second in a unit suite usually means real I/O or sleeps. "Took less than 500 ms" fails on a busy runner; count the calls or the steps instead.
 
@@ -58,6 +59,17 @@ Measured on 40 public projects not used for tuning (4,591 test files): 33 had a 
 - `trace`: a raw stack trace, but the file was missing or locked, and the trace names that. `quiet`: no word about the damage, or about the old file it set aside. An empty file may be a fine start; an answer from half a file is not. Both are for you to judge and do not turn the exit code.
 
 How far to trust it. LOST and SPOILS: all six on 18 programs were real. OTHER: read it; a program that prints a random word looks the same, and so does one that compares files or hashes them, when a column is added. It cannot see a value read wrongly and not printed, a file it was not given, a full disk, or a cut that leaves valid text (a CSV file that ends early is `quiet`).
+
+## A failure that comes and goes
+
+Ten green runs prove no repair. When a test fails in one run of ten, ten runs of the untouched code are all green 1 time in 3; at one of twenty, 6 times in 10. And a change that makes the failure rarer looks repaired for a long time.
+
+1. **Count.** `TW sometimes --cmd "pytest tests/test_x.py -s" [--runs 20]` gives the rate with its range and the kinds of failure. Each run gets its own number, as `PYTHONHASHSEED` and in place of `{run}` in the command.
+2. **Make it repeatable.** When the number decides the outcome, the report names a number that always fails and one that always passes: the order of a set or a seed is the cause, and the bug can be debugged at leisure. When it does not decide, the cause is outside: time, threads, other programs, objects hashed by their address, a random number without a seed. Put `{run}` where the command takes a seed. `PYTHONHASHSEED` means something to Python only.
+3. **Compare.** The report prints the lines that every bad run has and no good one. Let the code print what it does (`-s` for pytest, or it hides the output of passing tests), then run it again. `--keep FOLDER` saves each output.
+4. **Prove the repair.** `TW sometimes --cmd "..." --base HEAD` runs the old version (a worktree) and your files in turn, with the tests as they are now. REPAIRED when the old one has failed five times and yours never; were nothing repaired, luck would do that 1 time in 32, whatever the rate is. NOT REPAIRED at the first failure of yours. UNSURE when the old one failed too rarely, or every time (then the checkout lacks something, or `oldfail` is the command). `--sure 7` makes it 1 in 128. `--match RE` counts one failure only. Build output that git ignores: `--setup "npm run build"` makes it in the old version. The project's own Python (`.venv`) goes in by its full path.
+
+It takes about five times the runs between two failures, for each version: 50 at one in ten, 250 at one in fifty (`--runs`, 200 at most by default). In a simulation of 20,000 draws an untouched bug came out as REPAIRED in 0.5 to 2.8%, and a repair was recognised every time at one in ten, in 97% at one in twenty and in 37% at one in fifty. **Rarer is not caught for sure:** a failure brought from one in ten to one in thirty still came out as REPAIRED in 26%, to one in a hundred in 62%. The report says how often a failure could still come. So find the cause first; a green verdict is no replacement for knowing it.
 
 ## Pruning
 

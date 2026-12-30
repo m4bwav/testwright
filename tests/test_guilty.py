@@ -344,7 +344,8 @@ class Surroundings(Repo):
         for cmd, want in (("pytest tests/test_a.py::test_b[x-y] -k 'a or b'", ["tests/test_a.py"]), ('pytest "tests\\test_a.py" tests/', ["tests/test_a.py", "tests"]),
                           ("python app.py tests/data/x.json", ["tests/data/x.json"]), ("python new/repro.py . run/b.py nowhere.py", ["new/repro.py"]),
                           ('pytest "tests/test_a.py::test_b[f"""x]"', ["tests/test_a.py"]),
-                          ("npm run build && node -e 'it''s", []), (full + "/.venv/tool new", ["new"]), ("cmd /c pytest", [])):
+                          ("npm run build && node -e 'it''s", []), (full + "/.venv/tool new", ["new"]), ("python -m unittest tests.test_a.TestA.test_b", ["tests/test_a.py"]),
+                          ("python -m run.b", []), ("python -m new.repro", ["new/repro.py"]), ("cmd /c pytest", [])):
             self.assertEqual(guilty.brought(cmd, self.dir, self.dir, has, ignores), want, cmd)
         self.assertEqual(guilty.brought("pytest test_a.py", self.dir / "tests", self.dir, has, ignores), ["tests/test_a.py"])
         self.file("../tool.py", "")
@@ -352,6 +353,12 @@ class Surroundings(Repo):
                          ("python " + full + "/app.py", "is a full path"), ("pytest " + full + "/tests/test_a.py::test_b", "is a full path")):
             with self.assertRaisesRegex(ValueError, why):
                 guilty.brought(cmd, self.dir, self.dir, has, ignores)
+        self.assertEqual(guilty.brought("node build/x tests", self.dir, self.dir, has, ignores, "npm run build"), ["tests"])
+        for end in ("venv/bin/python", "lib/node_modules/.bin/jest"):
+            self.assertEqual(guilty.own_copy(f'"{full}/{end}" -m x', self.dir), end[0] == "v")
+        self.file("venv/pyvenv.cfg", "")
+        for cmd, own in ((full + "/venv/bin/python -m x", False), (full + "/venv/bin/python " + full + "/app.py", True), (full + "2/app.py", False), ("cd " + full, True)):
+            self.assertEqual(guilty.own_copy(cmd, self.dir), own, cmd)
         if os.name == "nt":
             self.file(".venv/python.exe", "")
             with self.assertRaisesRegex(ValueError, "no checkout has .venv/python, because git ignores it"):
