@@ -6,6 +6,7 @@ Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TE
 
 - `tw.py badfile` knows what a spreadsheet does to a CSV file: a column added, the columns in another order, a column name that stands twice. It tries them on every file whose first line names its columns. Reason: R-20261230-1. The two faults that cost a money tracker most were invisible to it: the file was emptied when its owner had added a column, and with the columns in another order an appended row went under the wrong names.
 - For these cases a table shown in the order of the file is the same answer, and another number is a different one. Elsewhere numbers are still passed over, as ids and times are.
+- Checked on a table of 50,000 rows and on pandas and Node programs before the release: 14 cases take 5 seconds.
 - references/quality.md, "Files that are damaged"; SKILL.md, section 4.
 
 ## 0.9.0 (2026-12-29)

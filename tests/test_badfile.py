@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -207,6 +208,12 @@ if how == "read":
                                    (b"n,age\n1,21\n8,26\n", b"n,age\n1,21\n26,26\n", None), (base, b"", None), (base, b"age,n,twnote\n21,1,x\n26,7\n", None)):
             self.assertEqual(badfile.misplaced(base, again, after), want, after)
 
+    def test_a_long_table_is_compared_in_a_moment(self):
+        raw = b"n,age\n" + b"".join(b"%d,%d\n" % (i, i % 90) for i in range(20_000))
+        t = time.monotonic()
+        self.assertIsNone(badfile.misplaced(raw, raw, raw))
+        self.assertLess(time.monotonic() - t, 20)                             # with a pass over all rows for each row it took over ten minutes
+
     def test_a_clock_in_the_answer_is_no_other_answer(self):
         f = self.dir / "rows.csv"
         f.write_bytes(b"name,age\nalpha,21\n")
@@ -216,7 +223,7 @@ if how == "read":
 
     def test_which_files_are_tables(self):
         names = lambda raw: [c[0] for c in badfile.cases(raw) if c[0] in badfile.SHEETS]  # noqa: E731
-        for raw in (b"a,b\n1,2\n", b"a\tb\r\n1\t2\r\n", b'a;b c\n1;"x;y"\n', "a,b\nä,2\n".encode("utf-16"), b"\xef\xbb\xbfa,b\n1,2\n\n"):
+        for raw in (b"a,b\n1,2\n", b"size [m],b\n1,2\n", b"a\tb\r\n1\t2\r\n", b'a;b c\n1;"x;y"\n', "a,b\nä,2\n".encode("utf-16"), b"\xef\xbb\xbfa,b\n1,2\n\n"):
             self.assertEqual(names(raw), list(badfile.SHEETS), raw)
         for raw in (b"a,b\n", b"a\n1\n", b"a,b\n1\n", b"a,a\n1,2\n", b"a, a\n1,2\n", b"a ,a\n1,2\n", b"a,\n1,2\n", b"alpha,1\nbravo,2\n", b'{"a": 1, "b": 2}\n{"a": 3, "b": 4}\n', b"\n", b"\0,\1\n1,2"):
             self.assertEqual(names(raw), [], raw)

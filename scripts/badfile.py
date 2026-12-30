@@ -50,7 +50,7 @@ def table(raw, even=True):
     except (ValueError, csv.Error):                                        # no line at all, or a cell of 128 KB
         return None
     names = {h.strip() for h in head}
-    plain = all(re.fullmatch(r"[^\W\d][\w .()/%#&'+-]{0,59}", h) for h in names)
+    plain = all(re.fullmatch(r"[^\W\d][\w .()\[\]/%#&'+-]{0,59}", h) for h in names)
     good = rows and len(names) == len(head) > 1 and plain and all(len(r) == len(head) for r in rows)
     return (head, rows, sep) if good or not even else None
 
@@ -78,7 +78,7 @@ def misplaced(base, again, after):
         head, body, _ = table(raw, even=False) or ((), (), "")
         return [{h.strip(): v for h, v in zip(head, r) if h != OWN} for r in body]
     one, two, now = rows(base), rows(again), rows(after)
-    steady = {h for r in one for h in r if [x.get(h) for x in one] == [x.get(h) for x in two]}        # no ids, no times
+    steady = {h for h in set().union(*one) if [x.get(h) for x in one] == [x.get(h) for x in two]}       # no ids, no times
     known = {(h, r.get(h)) for r in one for h in steady}
     values = {v for _, v in known if v}
     return next((f"{v!r} stands under {h}" for r in now for h, v in r.items() if h in steady and v in values and (h, v) not in known), None)
