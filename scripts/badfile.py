@@ -5,7 +5,10 @@ A program mostly treats its files as if nobody else ever touched them (Hendricks
 editor, a second process or a full disk does. Each case gets a fresh copy; the file you name is never changed. Standard
 library only.
 """
+import collections
 import contextlib
+import csv
+import io
 import json
 import os
 import re
@@ -21,6 +24,8 @@ CRASH = re.compile(r"Traceback \(most recent call last\)|Unhandled exception|^\s
                    r"Segmentation fault|^\S+\.rb:\d+:in ", re.M | re.I)
 NUMBER = re.compile(r"\w*\d\w*")                                          # ids and times differ from run to run
 REASON = re.compile(r"^.*\b\w*(?:Error|Exception|panic)\b.*$", re.M)
+SHEETS = ("extra column", "columns moved", "column name twice")
+OWN = "twnote"                                                             # the column that a person added
 WORDS = re.compile(r"\b(?:error|\w+Error|fatal|bad|wrong|unable|denied|warn\w*|invalid|can(?:no|')t|could ?n[o']t|could not|unread\w*|corrupt\w*|damaged?|broken|not|missing|empty|no such|skip\w*|"
                    r"ignor\w*|fail\w*|expect\w*|unexpected|malformed|nothing|no|set aside|backup|recover\w*)\b", re.I)
 
@@ -33,6 +38,50 @@ def text_of(raw):
                 t = raw.decode(name)
                 return None if "\0" in t else t
     return None
+
+
+def table(raw, even=True):
+    """(header, rows, separator) of a file whose first line names its columns, or None. Not `even`: rows may be too short or too long"""
+    text = text_of(raw or b"") or ""
+    top = text.split("\n", 1)[0]
+    sep = max(",;\t", key=top.count)
+    try:
+        head, *rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=sep) if r]
+    except (ValueError, csv.Error):                                        # no line at all, or a cell of 128 KB
+        return None
+    names = {h.strip() for h in head}
+    plain = all(re.fullmatch(r"[^\W\d][\w .()/%#&'+-]{0,59}", h) for h in names)
+    good = rows and len(names) == len(head) > 1 and plain and all(len(r) == len(head) for r in rows)
+    return (head, rows, sep) if good or not even else None
+
+
+def sheets(raw):
+    """What a person does to a table in a spreadsheet, as cases. Every value is still there, under its own name."""
+    if not table(raw):
+        return []
+    head, rows, sep = table(raw)
+    full = max(range(len(head)), key=lambda i: len({r[i] for r in rows}))
+    mine = [f"{OWN}{i}" for i, _ in enumerate(rows, 1)]
+
+    def save(name, lines):
+        out = io.StringIO(newline="")
+        csv.writer(out, delimiter=sep, lineterminator="\r\n" if b"\r\n" in raw or b"\r\0\n" in raw else "\n").writerows(lines)
+        return name, "same", out.getvalue().encode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig" if raw[:3] == b"\xef\xbb\xbf" else "utf-8")
+    return [save(SHEETS[0], [[*r, x] for r, x in zip([head, *rows], [OWN, *mine])]),
+            save(SHEETS[1], [[*r[1:], r[0]] for r in [head, *rows]]),
+            save(SHEETS[2], [[*r, x] for r, x in zip([head, *rows], [head[full], *mine])])]
+
+
+def misplaced(base, again, after):
+    """A value that stands under another column than in the run on the good file, or None"""
+    def rows(raw):
+        head, body, _ = table(raw, even=False) or ((), (), "")
+        return [{h.strip(): v for h, v in zip(head, r) if h != OWN} for r in body]
+    one, two, now = rows(base), rows(again), rows(after)
+    steady = {h for r in one for h in r if [x.get(h) for x in one] == [x.get(h) for x in two]}        # no ids, no times
+    known = {(h, r.get(h)) for r in one for h in steady}
+    values = {v for _, v in known if v}
+    return next((f"{v!r} stands under {h}" for r in now for h, v in r.items() if h in steady and v in values and (h, v) not in known), None)
 
 
 def cases(raw):
@@ -49,6 +98,7 @@ def cases(raw):
         out += [("UTF-16", "same", plain.encode("utf-16")), ("byte order mark", "same", b"\xef\xbb\xbf" + text.encode("utf-8")),
                 ("other line ends", "same", (plain if "\r\n" in text else plain.replace("\n", "\r\n")).encode("utf-8")),
                 ("no last line end", "same", text.rstrip("\r\n").encode("utf-8"))]
+        out += sheets(raw)
     out += [("read-only", "held", raw), ("no access", "held", raw)]
     return [c for i, c in enumerate(out) if c[1] == "held" or c[2] != raw and c[2] not in [d[2] for d in out[:i]]]
 
@@ -140,7 +190,7 @@ def run(file, cmd, folder, only, timeout, as_json):
             after = path.read_bytes() if path.is_file() else None
             rest = [p.read_bytes() for p in home.rglob("*") if p.is_file() and p != path and not (root and (root / p.relative_to(home)).is_file()
                     and (root / p.relative_to(home)).read_bytes() == p.read_bytes())]
-            return {"case": name, "code": code, "out": out, "bare": bare(out), "after": after, "rest": rest, "s": took}
+            return {"case": name, "code": code, "out": out, "bare": bare(out), "words": sorted(re.findall(r"\w+", out.replace(str(path), "").replace(str(home), ""))), "after": after, "rest": rest, "s": took}
         base = go("good", raw)
         if file.read_bytes() != raw:
             raise ValueError(f"the command changed {file} itself and not the copy: it finds its file in a way that --dir does not reach. Undo that one run by hand")
@@ -161,13 +211,24 @@ def run(file, cmd, folder, only, timeout, as_json):
             new = "\n".join(line for line in r["bare"].splitlines() if line not in known)
             said = [line for line in r["out"].splitlines() if line.strip() and NUMBER.sub("#", line).strip() not in known]
             first = said[0] if said else "nothing printed"
+            if name in SHEETS and not said:                                       # only its numbers differ, and they are the point here
+                first = next((line for line in r["out"].splitlines() if line.strip() and line not in base["out"].splitlines()), first)
             gone = stay - tokens(r["after"]) if kind == "same" and r["after"] and not r["after"].startswith(data) else set()
             aside = bool(gone) and gone <= set().union(*map(tokens, r["rest"]))
             alike = r["code"] == base["code"] and (r["bare"] == base["bare"] or not steady)
+            wrote = r["code"] == base["code"] and r["after"] != data and base["after"] != raw
+            wrong = misplaced(base["after"], again["after"], r["after"]) if wrote and name in SHEETS[:2] else None
+            if name in SHEETS and base["words"] == again["words"]:                 # a table shown in the order of the file is the same answer, another number is not
+                alike = r["code"] == base["code"] and not collections.Counter(base["words"]) - collections.Counter(r["words"])
+                alike = alike or r["bare"] == base["bare"] and go("good", raw)["words"] != base["words"]          # a clock that went on
             if was and keeps > .5 and share(was, r["after"]) < .5 and not (r["after"] or b"").startswith(data) and not any(share(was, b) > .5 for b in r["rest"]):
                 verdict, why = "LOST", "the file held readable data, and the program wrote over it" if r["after"] is not None else "the program deleted it"
             elif gone and not aside:
                 verdict, why = "LOST", f"{len(gone)} of {len(stay)} words that it keeps from the good file are gone: " + ", ".join(sorted(gone)[:5])
+            elif wrong:
+                verdict, why = "SPOILS", f"the program wrote by position and not by name: {wrong}"
+            elif name == SHEETS[0] and wrote and r["after"] and keeps > .5 and not WORDS.search(new) and share(tokens(data) - good, r["after"]) < .5:
+                verdict, why = "LOST", "the column that a person added is gone, without a word"
             elif kind == "same" and r["code"] == base["code"] and r["after"] != data and added and share(added, again["after"]) >= .5 and (
                     share(added, r["after"]) < .5 or text_of(r["after"] or b"") is None):
                 verdict, why = "SPOILS", "what the program added cannot be read back: the file now holds two encodings"
@@ -182,7 +243,7 @@ def run(file, cmd, folder, only, timeout, as_json):
                 verdict, why = "trace" if kind == "held" or name == "missing" else "CRASH", (REASON.findall(r["out"]) or r["out"].strip().splitlines() or [f"exit code {r['code']}"])[-1]
             elif aside and not WORDS.search(new):
                 verdict, why = "quiet", "it began a new file and left the old content beside it, without a word"
-            elif kind != "damaged" and not alike and not (r["code"] and WORDS.search(new)):
+            elif kind != "damaged" and not alike and not (r["code"] and (WORDS.search(new) or name == SHEETS[2] and said and r["after"] == data)):
                 verdict, why = "OTHER", first
             elif kind == "damaged" and r["code"] == base["code"] and not WORDS.search(new) and not (data is None and r["after"]):
                 verdict, why = "quiet", "same answer as from the good file" if r["bare"] == base["bare"] else first

@@ -38,6 +38,13 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20261230-1 · 2026-12-30 · What a spreadsheet does to a CSV file
+- Summary: three more cases for `badfile` (see R-20261229-2), taken from faults found by hand in one of our own programs. Tuned on nine commands of that program: before its repair 7 LOST or SPOILS by an added or moved column, 3 of a name that stands twice (LOST, CRASH, OTHER); after the repair 27 of 27 ok. On 15 reading or converting commands (csvkit, sqlite, scripts) no false alarm except `git hash-object`, whose answer is the bytes. Held out, code frozen, 10 commands of 7 programs: a mapping file that a command rebuilt without the added column, a log of measurements that is appended to by position, and four that take the last of two equal names (csv-diff, sqlite-utils, and two of datawright). One OTHER was right behaviour: a program that compares two files reports the added column.
+- Track: practice
+- Sources: own programs, csvkit, csv-diff, sqlite-utils, csv2md and visidata as installed on 2026-12-30
+- Magnitude: moderate
+- Applied: `scripts/badfile.py`, `tests/test_badfile.py`, references/quality.md, SKILL.md section 4
+
 ### R-20261229-2 · 2026-12-29 · Files that somebody else touched
 - Summary: Elisabeth Hendrickson, *Explore It!* (Pragmatic Bookshelf, 2013), ch. 9: programs treat a file as if nobody else touched it, so take each one away, empty it, damage it, lock it, take the rights. Tried as a command on 20 calls of 18 programs (ours, npm, git, node and seven from PyPI), 237 runs: 42 cases flagged, 36 of them raw crashes, 3 LOST and 3 SPOILS, all six with exit code 0. The first count of loss compared all words and missed the worst program, because a new empty file holds the same field names; now a run without the file says what a new file holds anyway. A third set of six programs, run once with the code frozen, had 4 false alarms in 24 (ids that change with each run, and a good file that was none); after the repair the same set, with a proper file and one program more, had 20 flagged and none of them false.
 - Not used: a state model drawn as a table, whose empty cells nobody has decided (ch. 8; it would fit `tw.py model`), charters in three parts (ch. 2). Unverified book rule taken over: the report says what was not looked at (ch. 13).

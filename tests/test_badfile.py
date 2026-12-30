@@ -159,6 +159,62 @@ open(sys.argv[1], "w", encoding="utf-8").write("\\n".join(rows + ["zulu,26"]) + 
         self.assertRegex(text, r"ok +read-only")
         self.assertRegex(text, r"CRASH +null")
 
+    def test_what_a_spreadsheet_does_to_a_table(self):
+        app = """import csv, sys
+how, p = sys.argv[1:]
+new = {"name": "zulu", "city": "oslo", "age": "26"}
+with open(p, encoding="utf-8-sig", newline="") as f:
+    d = csv.DictReader(f); rows = list(d); h = d.fieldnames
+if how == "position":
+    open(p, "a", encoding="utf-8").write("zulu,oslo,26\\n")
+elif how == "name":
+    csv.DictWriter(open(p, "a", encoding="utf-8", newline=""), h, lineterminator="\\n").writerow(new)
+elif how == "sum":
+    rows = [r.split(",") for r in open(p, encoding="utf-8").read().split()]
+    print("total", sum(int(r[2]) for r in rows[1:] if r[2].isdigit()))
+elif how != "read":
+    if how == "twice" and len(set(h)) < len(h): sys.exit("a column name stands twice")
+    if how == "told" and len(h) > 3: print("ignored the columns", h[3:])
+    w = csv.DictWriter(open(p, "w", encoding="utf-8", newline=""), h if how == "twice" else list(new), lineterminator="\\n", extrasaction="raise" if how == "fixed" else "ignore")
+    w.writeheader(); w.writerows(rows + [new])
+if how == "read":
+    [print(*r.values()) for r in rows]
+"""
+        f = self.dir / "rows.csv"
+        want = {"position": ("ok", "SPOILS", "ok"), "name": ("ok", "ok", "ok"), "fixed": ("LOST", "ok", "LOST"), "ignoring": ("LOST", "ok", "LOST"),
+                "told": ("ok", "ok", "LOST"), "twice": ("ok", "ok", "ok"), "read": ("ok", "ok", "OTHER"), "sum": ("ok", "OTHER", "ok")}
+        for sep, how in [(",", h) for h in want] + [("\t", "twice"), (";", "twice")]:
+            f.write_bytes(b"name,city,age\nalpha,paris,21\nbravo,rome,32\n".replace(b",", sep.encode()))
+            uses = app.replace("csv.DictReader(f", f"csv.DictReader(f, delimiter={sep!r}").replace("lineterminator", f"delimiter={sep!r}, lineterminator")
+            code, rows, text = self.go(uses, "--json", "--only", *badfile.SHEETS, file=f, cmd=f'"{sys.executable}" "{self.dir / "app.py"}" {how} "{{}}"')
+            self.assertEqual(tuple(rows[c]["verdict"] for c in badfile.SHEETS), want[how], (how, sep, text))
+            if how == "position":
+                self.assertIn("'zulu' stands under city", rows["columns moved"]["why"])
+            if how == "ignoring":
+                self.assertIn("a person added", rows["extra column"]["why"])
+            if how == "sum":
+                self.assertEqual(rows["columns moved"]["why"], "total 0")
+
+    def test_a_clock_in_the_answer_is_no_other_answer(self):
+        f = self.dir / "rows.csv"
+        f.write_bytes(b"name,age\nalpha,21\n")
+        n = self.dir / "n"                                                    # the third run and the ones after it say another time
+        app = f"import sys\nn = open(r'{n}', 'a+'); n.write('x'); n.seek(0); k = len(n.read()); open(sys.argv[1]).read(); print('at', 7 if k < 4 else 8)"
+        self.assertEqual({r["verdict"] for r in self.go(app, "--json", "--only", *badfile.SHEETS, file=f)[1].values()}, {"ok"})
+
+    def test_which_files_are_tables(self):
+        names = lambda raw: [c[0] for c in badfile.cases(raw) if c[0] in badfile.SHEETS]  # noqa: E731
+        for raw in (b"a,b\n1,2\n", b"a\tb\r\n1\t2\r\n", b'a;b c\n1;"x;y"\n', "a,b\nä,2\n".encode("utf-16"), b"\xef\xbb\xbfa,b\n1,2\n\n"):
+            self.assertEqual(names(raw), list(badfile.SHEETS), raw)
+        for raw in (b"a,b\n", b"a\n1\n", b"a,b\n1\n", b"a,a\n1,2\n", b"a, a\n1,2\n", b"a,\n1,2\n", b"alpha,1\nbravo,2\n", b'{"a": 1, "b": 2}\n{"a": 3, "b": 4}\n', b"\n", b"\0,\1\n1,2"):
+            self.assertEqual(names(raw), [], raw)
+        got = {c[0]: c[2] for c in badfile.cases(b'a,b\r\nx,"1,5"\r\ny,2\r\n')}
+        self.assertEqual(got["extra column"], b'a,b,twnote\r\nx,"1,5",twnote1\r\ny,2,twnote2\r\n')
+        self.assertEqual(got["columns moved"], b'b,a\r\n"1,5",x\r\n2,y\r\n')
+        self.assertEqual(got["column name twice"], b'a,b,a\r\nx,"1,5",twnote1\r\ny,2,twnote2\r\n')
+        self.assertTrue({c[0]: c[2] for c in badfile.cases(b"a,b\nx,1\nx,2\n")}["column name twice"].startswith(b"a,b,b\n"))   # the one that tells the rows apart
+        self.assertTrue({c[0]: c[2] for c in badfile.cases("a,b\nx,1\n".encode("utf-16"))}["columns moved"].startswith((b"\xff\xfe", b"\xfe\xff")))
+
     def test_what_it_refuses(self):
         for args, words, file in ((["--only", "nonsense"], "no case nonsense; there are: missing, empty", None), ([], "no file", self.dir / "none.json"),
                                   (["--timeout", "0"], "more than 0", None), (["--dir", str(self.dir / "home")], "is not in --dir", None)):
