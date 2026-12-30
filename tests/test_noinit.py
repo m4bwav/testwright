@@ -67,6 +67,15 @@ class LeftAlone(unittest.TestCase):
                                  "assert s.total() == 1"), [])
         self.assertEqual(in_test("cls = app.S", "s = cls.__new__(cls)", "app.S.__init__(s, 3)", "s.name = 'x'"), [])
 
+    def test_its_own_constructor_under_another_name(self):
+        for named in ("from app import S as Shop", "Shop = app.S"):
+            for made, init in (("Shop", "app.S"), ("app.S", "Shop")):
+                self.assertEqual(lines(f"{named}\ndef test_a():\n    s = {made}.__new__({made})\n"
+                                       f"    {init}.__init__(s, 3)\n    s.name = 'x'\n"), [], (named, made))
+        for made, init in (("cls", "app.S"), ("app.S", "cls")):
+            self.assertEqual(in_test("Shop = app.S", "cls = Shop", f"s = {made}.__new__({made})",
+                                     f"{init}.__init__(s, 3)", "s.name = 'x'"), [], made)
+
     def test_nothing_is_set_by_hand_after_the_base_class(self):
         self.assertEqual(in_test("s = S.__new__(S)", "Base.__init__(s, 3)", "assert s.level == 3"), [])
 

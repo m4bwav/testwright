@@ -60,9 +60,9 @@ def _last(node):
 
 
 def _names(binds, cls):
-    """What the class is called in this function: after `cls = app.X` it is both cls and X."""
+    """What the class is called here: after `cls = app.X` or `from app import X as cls` it is both cls and X."""
     names = {_last(cls)}
-    for _, target, value in binds:
+    for _, target, value in binds + binds[::-1]:  # both ways: `a = app.X; cls = a`
         if isinstance(target, ast.Name) and _last(value) and names & {target.id, _last(value)}:
             names |= {target.id, _last(value)}
     return names
@@ -130,6 +130,9 @@ def find(text):
     local = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     methods = {id(f): c for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for f in c.body
                if isinstance(f, FUNCS)}
+    named = [(n, ast.Name(a.asname), ast.Name(a.name)) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+             for a in n.names if a.asname]
+    named += [(n, t, v) for n in tree.body if isinstance(n, ast.Assign) for t, v in _pairs(n)]
     out = set()
     for fn in (n for n in ast.walk(tree) if isinstance(n, FUNCS)):
         owner = methods.get(id(fn))
@@ -155,7 +158,7 @@ def find(text):
             scope = [m for m in nodes if n.lineno <= getattr(m, "lineno", 0) < end]
             if owner and name.startswith("self."):
                 scope = list(ast.walk(owner))
-            used = _used(scope, name, _names(binds, value.args[0]))
+            used = _used(scope, name, _names(named + binds, value.args[0]))
             if used is None and _answers(scope, lambda v: _is(v, name)):
                 used = "state"
             made.append((n.lineno, ast.unparse(value.args[0]), used))
