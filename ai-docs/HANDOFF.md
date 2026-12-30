@@ -1,5 +1,5 @@
 # testwright repo handoff
-Status 2026-12-29: 0.8.0 adds `lost` (Python tests that nothing runs; [quality.md](../references/quality.md#tests-that-nothing-runs) has the measurements and what it cannot see). It waits for the check of a second session.
+Status 2026-12-29: 0.8.0 adds `lost` (Python tests that nothing runs; [quality.md](../references/quality.md#tests-that-nothing-runs) has the measurements and what it cannot see). A second session checked it on 17 public projects, and made `cd` hold for the later lines of a step, tools behind `uvx --with X`, `pixi`, and variables with options.
 
 Before that: 0.7.0 (time limits with exit 3 for `run`, `oldfail`, `newfail` and `polluter`, and `broken` for lines broken by hand) is released (pull request 68). A second session checked it on a Vitest project, a submodule, an installed and an editable package, and with callers that were killed; it added that an edit outside the copy is refused.
 

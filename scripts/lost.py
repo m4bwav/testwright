@@ -18,10 +18,14 @@ ASIDE = re.compile(r"(?:^|/)(?:(?:__)?fixtures?(?:__)?|test_?data|data|cases|cor
 FOLLOW = re.compile(r"\.(?:sh|bash|py|ps1|bat|cmd|ya?ml|toml|ini|cfg|mk|just)$|(?:^|/)(?:[Mm]akefile|[Jj]ustfile|GNUmakefile)$")
 TOOLS = {"tox": ("tox.ini", "tox.toml", "pyproject.toml", "setup.cfg"), "nox": ("noxfile.py",), "make": ("Makefile", "makefile", "GNUmakefile"), "just": ("justfile", "Justfile"),
          "hatch": ("pyproject.toml", "hatch.toml"), "pdm": ("pyproject.toml",), "poe": ("pyproject.toml",), "invoke": ("tasks.py",), "inv": ("tasks.py",), "npm": ("package.json",),
-         "pnpm": ("package.json",), "yarn": ("package.json",), "bun": ("package.json",)}
+         "pixi": ("pixi.toml", "pyproject.toml"), "pnpm": ("package.json",), "yarn": ("package.json",), "bun": ("package.json",)}
 COMMON = re.compile(r"(?:tests?|testing|src|lib|bin|scripts|tools|unit|integration|functional|e2e|core|utils?|python|py|api|cli|app|common)$|\.", re.I)
 RUNNER = re.compile(r"(?<![\w./-])(?:(?P<pytest>pytest|py\.test)|(?P<unittest>unittest)|(?P<django>manage\.py[\"']?,? +[\"']?test\b|django-admin +test\b))(?![\w-]|\.(?!\s|$)|[=<>~!]=|\[)(?P<args>[^\n;&|#]*)")
 INSTALL = re.compile(r"\b(?:pip3?|pipx|uv pip|uv|poetry|conda|mamba|apt(?:-get)?|brew|pdm)\s+(?:install|add)\b|\.(?:conda_)?install\(|^\s*(?:- )?(?:name|uses|key|description|deps|dependencies)\s*[:=]", re.I)
+WITH = r"(?:--(?:with|with-editable|with-requirements|python|group|extra|from|index|project|directory)|-p)"                  # options of uv that take a word
+STARTER = r"(?:^|run:|&&|;|\||[\"'])\s*(?:sudo |(?:uvx|pipx run|uv run|uv tool run|poetry run|python[\d.]* -m)(?: +WITH +\S+| +(?!WITH )--?[\w-]+(?:=\S+)?)* +|[\w./-]*/)?%s(?![\w.=:-])".replace("WITH", WITH)
+CD = re.compile(r"(\(\s*)?(?:^|(?<=[\s;&(\"']))(?:(?:cd|pushd)\s+[\"']?([\w./-]+|\$\{?GITHUB_WORKSPACE\}?|\$\{\{ *github\.workspace *\}\})|(popd)\b)")
+OPTIONS = re.compile(r"\$[({]*(?:[@*]|\w*(?:args?|opts|options|flags)\b)[)}]*$|\$\{\{[\w.-]*(?:args?|opts|options|flags)\}\}$", re.I)  # more options from outside, not a place
 TAKES = {"--cov", "-k", "-m", "-n", "-p", "-c", "-o", "-W", "-r", "--maxfail", "--tb", "--cov-report", "--cov-config", "--junitxml", "--junit-xml", "--durations", "--rootdir", "--timeout", "--dist", "--log-level",
          "--basetemp", "--ignore", "--ignore-glob", "--deselect", "--color", "--reruns", "-t", "--numprocesses", "--import-mode", "--confcutdir", "--splits", "--group"}
 
@@ -82,7 +86,7 @@ def cut(text):
 
 def words(args):
     """arguments of a command, also when they stand in a list as in a noxfile"""
-    args = re.sub(r"\{posargs:?([^{}]*)\}", r"\1", re.sub(r"\{(?:tox_?root|toxinidir)\}/?", "", args))
+    args = re.sub(r"\{posargs:?([^{}]*)\}", r"\1", re.sub(r"\{(?:tox_?root|toxinidir)\}/?", "", re.sub(r"\$\{\{\s*([^{}]*?)\s*\}\}", lambda m: "${{%s}}" % m.group(1).replace(" ", ""), args)))
     return [w for w in (q.strip("\"'`,()[]") for q in args.split()) if w]
 
 
@@ -94,10 +98,18 @@ def reach(repo, seeds):
         texts.append((name, text))
         config = name.endswith((".toml", ".cfg", ".ini", ".json"))
         for where, part in steps(text, base) if name.endswith((".yml", ".yaml")) else [(base, text)]:
+            key, stays, before = "", where, [where]                                            # a step and a shell script keep the folder for the next line
             for line in cut(part):
-                here = where
-                for m in re.finditer(r"(?:^|[\s;&(\"'])(?:cd|pushd)\s+[\"']?([\w./-]+)", line):
-                    here = norm(here, m.group(1)) if norm(here, m.group(1)) in repo.dirs else here
+                here, inner = stays if name.endswith((".yml", ".yaml", ".sh", ".bash")) else where, False
+                for m in CD.finditer(line):
+                    to = m.group(2) or "-"
+                    to = before[-1] if to == "-" else "" if "$" in to else norm(here, to)
+                    inner = inner or bool(m.group(1))                                  # (cd x && y) ends with its bracket
+                    if to in repo.dirs:
+                        before.append(here)
+                        here = to
+                stays = stays if inner else here
+                key = (re.match(r"\s*([\w.-]+)\s*=", line) or [0, key])[1]                 # a word alone is a package under deps, a command under commands
                 if INSTALL.search(line) and not re.search(r"&&|;", line):
                     continue
                 for m in RUNNER.finditer(line):
@@ -105,11 +117,11 @@ def reach(repo, seeds):
                         continue
                     if name.endswith(".py") and not re.search(r"[\"'](?:-m[\"'], *[\"'])?(?:pytest|unittest)|(?:pytest|unittest)[\"' ]", line):
                         continue                                                       # an import, not a command
-                    if re.match(r"\s*(?:import|from)\s", line) or (config and re.match(r"\s*[\"']?\w[\w-]*[\"']?\s*[:=]?\s*$", line)):
+                    if re.match(r"\s*(?:import|from)\s", line) or (config and not key.startswith("command") and re.match(r"\s*[\"']?\w[\w-]*[\"']?\s*[:=]?\s*$", line)):
                         continue
                     commands.append((m.lastgroup and next(k for k in ("pytest", "unittest", "django") if m.group(k)), here, words(m.group("args")), name))
                 for tool, files in TOOLS.items():
-                    if re.search(r"(?:^|run:|&&|;|\||[\"'])\s*(?:sudo |uvx |pipx run |uv run |poetry run |python[\d.]* -m |[\w./-]*/)?%s(?![\w.=:-])" % tool, line):
+                    if re.search(STARTER % tool, line):
                         found = [norm(here, f) for f in files if norm(here, f) in repo.known]
                         if not found:
                             unsure.add(tool)
@@ -157,6 +169,7 @@ def reached(repo, command, f):
     if runner == "unittest":
         opts = {"-s": "", "-p": "test*.py"}
         disc = "discover" in args or not [a for a in args if not a.startswith("-")]
+        args = [q for a in args for q in ([a[:2], a[2:]] if re.match(r"-[spt][^=]", a) else [a])]      # -stests is -s tests
         while i < len(args):
             key, eq, value = args[i].partition("=")
             key = {"--start-directory": "-s", "--pattern": "-p", "--top-level-directory": "-t"}.get(key, key)
@@ -191,7 +204,7 @@ def reached(repo, command, f):
             skip.append(norm(base, value) or "")
         elif key in TAKES and not eq:
             i += 0 if key == "--cov" and args[i + 1:i + 2] and args[i + 1].startswith("-") else 1       # --cov may stand alone
-        elif not a.startswith("-") and a not in ("$@", "$*", "${@}"):
+        elif not a.startswith("-") and not OPTIONS.match(a):
             path = a.split("::")[0]
             open_end = re.search(r"[${*]", path)
             path = path[:open_end.start()].rpartition("/")[0] if open_end else path

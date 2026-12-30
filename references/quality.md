@@ -36,16 +36,16 @@
 
 ## Tests that nothing runs
 
-`TW lost <repo>` reads the commands of the CI workflows, follows them through make, tox, nox, npm scripts and shell scripts, and lists the Python tests they do not come to. It runs nothing. `--cmd "pytest tests"` (once per command) takes the place of the workflows. Without either it assumes `pytest` in the folder and says so.
+`TW lost <repo>` reads the commands of the CI workflows, follows them through make, tox, nox, npm scripts and shell scripts, and lists the Python tests they do not come to. It runs nothing. `--cmd "pytest tests"` (once per command) takes the place of the workflows. Without either it assumes `pytest` in the folder and says so. A `cd` holds for the later lines of the same step or shell script. A variable whose name ends in args, opts, options or flags is taken for more options; any other may be a folder, and then nothing under it is listed.
 
 - NOT RUN: no command comes to the file. Mostly a list of test files kept by hand, or a file beside the test folder.
 - TWICE: a second function of the same name in the same place takes the place of the first. Give one of them another name; the first may have been red since.
 - NOT SEEN: `unittest` does not run plain functions, pytest passes over a class whose name does not begin with `Test` or that has a constructor, and a script that calls its tests one by one forgets the new one.
 
-Measured on 40 public projects not used for tuning (4,591 test files): 33 had a test command it could read, and it named six places. Five were tests that nothing runs, one of them renamed on purpose; the sixth was a helper class with a method called `test_method`. In 59 projects before that it found a file of 15 tests in which pytest itself finds none, and five more in a class that starts with an underscore. In 85 repositories of one owner it found four with such tests, and in one of those two tests were red.
+Measured on 40 public projects not used for tuning (4,591 test files): 33 had a test command it could read, and it named six places. Five were tests that nothing runs, one of them renamed on purpose; the sixth was a helper class with a method called `test_method`. In 59 projects before that it found a file of 15 tests in which pytest itself finds none, and five more in a class that starts with an underscore. In 85 repositories of one owner it found four with such tests, and in one of those two tests were red. A second session ran it on 17 more projects: no false alarm, and of seven cases hidden there by hand it found five, and six after a repair.
 
 - Left out on purpose: a file that a command, a `conftest.py` or a test that is run names, also when it is named to be ignored, and everything in a folder that is named in quotes. So a mention in a comment hides a lost file.
-- Not seen: other languages; tests a marker or `-k` leaves out; a job that never starts (`if: false`, a path filter); runners it does not know (`trial`, `nose2`, a home-made one). When it knows no command at all it exits with 2 and lists only TWICE.
+- Not seen: other languages; a file behind a path the reader cannot resolve (`{env_site_packages_dir}/pkg`, `changedir` in tox, a folder with a space); tests a marker or `-k` leaves out; a job that never starts (`if: false`, a path filter); runners it does not know (`trial`, `nose2`, a home-made one). When it knows no command at all it exits with 2 and lists only TWICE.
 
 ## Pruning
 

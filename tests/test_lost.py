@@ -62,11 +62,45 @@ class Lost(unittest.TestCase):
             with self.subTest(run):
                 self.assertEqual(self.missing(run, files), want)
 
+    def test_the_folder_stays_for_the_next_line_of_a_step(self):
+        files = {"tests/test_a.py": CASE, "tests/test_b.py": CASE, "extra/test_c.py": CASE}
+        block = "|\n          %s"
+        for lines, want in ((("cd tests", "python test_a.py"), ["extra/test_c.py", "tests/test_b.py"]), (("cd tests", "pytest"), ["extra/test_c.py"]),
+                            (("cd tests", "cd -", "pytest"), []), (("cd tests", "cd ..", "cd -", "pytest"), ["extra/test_c.py"]), (("cd tests", "cd $GITHUB_WORKSPACE", "pytest"), []), (("pushd tests", "popd", "pytest"), []),
+                            (("(cd tests && ls)", "pytest"), []), (("cd nowhere", "pytest"), []), (("cd tests", "pytest", "cd ..", "pytest extra"), [])):
+            with self.subTest(lines):
+                self.assertEqual(self.missing(block % "\n          ".join(lines), files), want)
+        self.assertEqual(self.missing("bash go.sh", dict(files, **{"go.sh": "cd tests\npytest\n"})), ["extra/test_c.py"])
+        self.assertEqual(self.missing("make", dict(files, Makefile="test:\n\tcd tests && ls\n\tpytest\n")), [])      # there each line starts anew
+
+    def test_a_word_alone_in_tox(self):
+        files = {"tests/test_a.py": CASE}
+        for ini, want in (("[testenv]\ndeps =\n  pytest\n  tox\ncommands =\n  pytest\n", ["pytest"]), ("[testenv]\ncommands =\n  ls\ndeps =\n  pytest\n", []), ("[testenv]\ncommands_pre =\n  pytest\n", ["pytest"])):
+            with self.subTest(ini):
+                self.assertEqual(self.look(dict(files, **{"tox.ini": ini, ".github/workflows/ci.yml": flow("tox")}))["commands"], want)
+
+    def test_a_tool_behind_options(self):
+        files = {"tests/test_a.py": CASE, "tests/test_b.py": CASE, "tox.ini": "[testenv]\ncommands = pytest tests/test_a.py\n", "pixi.toml": "[tasks]\ntests = 'pytest tests/test_a.py'\n"}
+        for run in ("tox -e py", "uvx tox", "uvx --with tox-uv tox -e py", "uv run --group=dev tox", "uv tool run --with tox-uv --python 3.12 tox", "python -m tox", "uvx --quiet tox", "pixi run -e dev tests"):
+            with self.subTest(run):
+                self.assertEqual(self.missing(run, files), ["tests/test_b.py"])
+        self.assertEqual(self.look(dict(files, **{".github/workflows/ci.yml": flow("uvx --with tox ruff check")}))["commands"], [])
+
+    def test_a_variable_with_options_is_no_place(self):
+        files = {"tests/test_a.py": T, "extra/test_c.py": T}
+        for word in ("$(ARGS)", "$PYTEST_ARGS", "${EXTRA_FLAGS}", "$@", "${{ inputs.pytest-args }}", "${{ matrix.args }}"):
+            with self.subTest(word):
+                self.assertEqual(self.missing("pytest tests %s" % word, files), ["extra/test_c.py"])
+        self.assertEqual(self.missing("pytest tests $FOLDER", files), [])              # that one may be a place
+
     def test_pytest_settings(self):
         files = {"tests/test_a.py": T, "tests/checks.py": "import pytest\n" + T, "extra/test_c.py": T, "tests/test_pack/__init__.py": T}
         self.assertEqual(self.missing("pytest", files, {"pytest.ini": "[pytest]\ntestpaths = tests\n"}.items()), ["extra/test_c.py", "tests/checks.py"])
         self.assertEqual(self.missing("pytest", files, {"pyproject.toml": "[tool.pytest.ini_options]\npython_files = [\n  'test_*.py',\n  'check*.py',\n]\n"}.items()), [])
         self.assertEqual(self.missing("pytest", files, {"setup.cfg": "[tool:pytest]\nnorecursedirs = extra\n"}.items()), ["extra/test_c.py", "tests/checks.py"])
+
+    def test_unittest_options_without_a_space(self):
+        self.assertEqual(self.missing("python -m unittest discover -stests -p*_a.py", {"tests/test_a.py": CASE, "tests/test_b.py": CASE}), ["tests/test_b.py"])
 
     def test_what_unittest_comes_to(self):
         files = {"tests/test_a.py": CASE, "tests/deep/test_b.py": CASE, "tests/pack/__init__.py": "", "tests/pack/test_c.py": CASE}
