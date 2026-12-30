@@ -90,8 +90,9 @@ class Sometimes(Base):
 
     def test_a_run_that_does_not_end_has_failed(self):
         self.file("check.py", SEED + "import time\nn == 2 and time.sleep(60)\n")
-        code, got = self.ask("--runs", "3", "--timeout", "3")
-        self.assertEqual((code, got["failed"], got["failures"]), (1, 1, {"had not ended after 3 s": [2]}))
+        with mock.patch.object(sometimes, "decided", return_value=None):         # it would repeat the hang three times
+            code, got = self.ask("--runs", "3", "--timeout", "12")
+        self.assertEqual((code, got["failed"], got["failures"]), (1, 1, {"had not ended after 12 s": [2]}))
 
     def test_only_the_failure_you_mean(self):
         self.file("check.py", SEED + "sys.exit('lost' if n == 2 else 'no network' if n == 3 else 0)\n")
@@ -116,6 +117,11 @@ class Sometimes(Base):
         self.assertIn("REPAIRED: HEAD failed in 3 of 9 runs, your files in none, run in turn. Luck does that 1 time in 8", text)
         self.assertEqual((self.dir / "check.py").read_text(), GOOD)
         self.assertEqual(self.git("worktree", "list").count("\n"), 1)
+
+    def test_the_first_place_changes_with_every_run(self):
+        self.versions(f"open(r'{self.dir / 'who'}', 'a').write('o')\n", f"open(r'{self.dir / 'who'}', 'a').write('n')\n")
+        self.ask("--base", "HEAD", "--runs", "4")
+        self.assertEqual((self.dir / "who").read_text(), "onnoonno")
 
     def test_less_often_is_not_repaired(self):
         self.versions(BAD, BAD.replace("% 3", "% 12"))
@@ -191,6 +197,8 @@ class Numbers(unittest.TestCase):
     def test_few_runs_tell_nothing(self):
         self.assertIsNone(sometimes.telling(["a"] * 2, ["b"] * 3, []))
         self.assertEqual(sometimes.telling(["start\nlate\n---\n3"] * 4, ["start\nintime"] * 6, []), (["late"], ["intime"]))
+        self.assertEqual(sometimes.telling(["late", "early\nlate", "late", "late"], ["fine"] * 6, []), (["late"], ["fine"]))
+        self.assertEqual(sometimes.telling(["early\nlate", "late", "late", "late"], ["fine"] * 6, []), (["late"], ["fine"]))
 
 
 if __name__ == "__main__":
