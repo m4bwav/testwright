@@ -5,7 +5,8 @@ One file names the server, the headers of two ordinary users, and for each kind 
 delete it. The run makes its own records, so it needs no test data, and removes them again:
 
   saved        a change that was answered with success is there when it is read back
-  stranger     the other user, nobody, and a spoiled token cannot read, change or delete the owner's record, nor see it in the list
+  stranger     the other user, nobody, and a spoiled token cannot read, change or delete the owner's record, nor see it in the list;
+               nobody can make one, nor the other user under the owner's parent; a refused call has changed nothing
   locked       a field the caller must not set (owner, role, price) is not taken over from the request
   missing      ids that never existed, are huge or of another kind, on every verb: no success, no 5xx
   deleted      a deleted record is gone for every verb, and from the list
@@ -29,6 +30,7 @@ KNOWN = {*STEPS, "name", "body", "change", "id", "look", "locked", "parent", "pu
 HOSTILE = "<script>tw(1)</script>"
 LONG = 20000
 AGAIN = (0.1, 0.6)  # seconds before a call that broke is repeated: a locked database needs a moment
+REFUSED_INPUT = (400, 409, 415, 422)
 WAITS = (0, 0.5, 1, 2, 4)  # seconds before each try for a connection
 
 
@@ -70,6 +72,17 @@ def _find(data, key):
             yield from _find(v, key)
 
 
+def _nearest(data, key):
+    """The id with that key that stands least deep: `{"user": {"id": 1}, "id": 5}` is record 5."""
+    level = [data]
+    while level:
+        for x in level:
+            if isinstance(x, dict) and isinstance(x.get(key), (str, int)):
+                return x[key]
+        level = [v for x in level for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ())]
+    return None
+
+
 def _same(a, b):
     if isinstance(a, (dict, list)) or isinstance(b, (dict, list)):
         return a == b
@@ -97,7 +110,7 @@ class Run:
         self.base, self.timeout, self.line = urllib.parse.urlsplit(plan["base"].rstrip("/")), timeout, None
         self.who = {"owner": self._headers(plan["owner"]), "other": self._headers(plan["other"]), "nobody": {}}
         self.who["spoiled token"] = {k: self._spoil(v) for k, v in self.who["owner"].items()}
-        self.found, self.checks, self.left, self.calls, self.parents, self.shaky, self.gone_for_good = [], {}, [], 0, {}, [], False
+        self.found, self.checks, self.left, self.calls, self.parents, self.shaky, self.gone_for_good, self.wrap, self.nobodys = [], {}, [], 0, {}, [], False, None, set()
 
     @staticmethod
     def _headers(h):
@@ -108,11 +121,13 @@ class Run:
                 if name not in os.environ:
                     raise Usage(f"the environment has no {name}, which the header {k} asks for")
                 v = v.replace("${%s}" % name, os.environ[name])
-            out[k] = v
+            out[k] = v.strip()
         return out
 
     @staticmethod
     def _spoil(v):
+        if re.match(r"[^=;\s]+=[^;]*;", v):  # cookies: the last one may be the colour of the page, so spoil them all
+            return "; ".join(k + eq + Run._spoil(x) for k, eq, x in (c.strip().partition("=") for c in v.split(";") if c.strip()))
         i = max(0, len(v) - 10)  # not the last character of a signed token: some of its bits are not read
         return v[:i] + ("A" if v[i:i + 1] != "A" else "B") + v[i + 1:]
 
@@ -133,7 +148,9 @@ class Run:
         verb, _, path = step.partition(" ")
         path = path.replace("{parent}", urllib.parse.quote(self.parents.get(parent or ("other" if who == "other" else "owner"), ""), safe="/"))
         if rid is not None:
-            path = path.replace("{id}", rid if rid == "%00" else urllib.parse.quote(str(rid), safe=""))
+            path = path.replace("{id}", rid if rid == "%00" else urllib.parse.quote(str(rid).encode("utf-8", "surrogatepass"), safe=""))
+        if self.wrap and isinstance(body, dict):
+            body = {self.wrap: body}
         data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
         headers = {"Accept": "application/json", **({"Content-Type": "application/json"} if data is not None else {}), **self.who[who]}
         self.calls += 1
@@ -206,28 +223,32 @@ class Run:
 
     @staticmethod
     def whole(res, now):
-        """What an update sends: PUT the whole record, PATCH the change alone."""
-        return {**(now if res["update"].startswith("PUT") else {}), **res["change"]}
+        """What an update sends: PUT the whole record, PATCH the change alone. A change that moves the record is not sent again."""
+        change = {k: now.get(k, v) for k, v in res["change"].items()} if "moves" in res else res["change"]
+        return {**(now if res["update"].startswith("PUT") else {}), **change}
 
     # ---- one kind of record ----
 
-    def make(self, who, res, extra=None, swap=None):
-        """A new record: its id and the answer. A text field ending in {n} is numbered, for servers that want names to differ."""
+    def make(self, who, res, extra=None, swap=None, parent=None):
+        """A new record: its id and the answer. {n} in a text becomes a number, for servers that want names to differ."""
         self.n = getattr(self, "n", 0) + 1
         body = {k: v.replace("{n}", f"{os.getpid()}-{self.n}") if isinstance(v, str) else v for k, v in {**res["body"], **(extra or {})}.items()}
         if swap:
             body[swap[0]] = swap[1]
-        a = self.call(who, res["create"], body=body)
+        a = self.call(who, res["create"], body=body, parent=parent)
         rid = None
         if a.ok:
             want = str(res.get("id", "id"))
-            rid = body.get(want[5:]) if want.startswith("body.") else _get(a.data, want)
+            rid = body.get(want.split(".")[-1]) if want.startswith("body.") else _get(a.data, want)
             if rid is None and not want.startswith("body."):
-                rid = next((v for v in _find(a.data, want.split(".")[-1]) if isinstance(v, (str, int))), None)
+                rid = _nearest(a.data, want.split(".")[-1])
             if rid is None and a.headers.get("Location"):
                 rid = urllib.parse.unquote(a.headers["Location"].rstrip("/").rsplit("/", 1)[-1])
             if rid is not None and "delete" in res:
-                self.left.append((who, res["delete"].replace("{parent}", self.parents.get(who, "")), str(rid)))
+                by = who if who in ("owner", "other") and not parent else "owner"
+                if who not in ("owner", "other"):
+                    self.nobodys.add(str(rid))
+                self.left.append((by, res["delete"].replace("{parent}", self.parents.get(by, "")), str(rid)))
         return rid, a, body
 
     def gone(self, step, rid):
@@ -261,7 +282,7 @@ class Run:
         return a.ok and any(s for _, s in seen) and all(not s or any(_same(v, x) for x in s) for v, s in seen)
 
     def record(self, res):
-        self.parents = {k: str(v) for k, v in res.get("parent", {}).items()}
+        self.parents, self.wrap = {k: str(v) for k, v in res.get("parent", {}).items()}, res.get("wrap")
         rid, a, body = self.make("owner", res)
         if rid is None:
             raise Usage(f"{res['name']}: the owner's {res['create']} gave {a.status} and no id. {a.text[:200].strip()}")
@@ -278,16 +299,16 @@ class Run:
                 self.judge("saved", res, not seen or any(_same(v, s) for s in seen), f"{k}: sent {json.dumps(v)[:40]}, reads {json.dumps(seen[0])[:40] if seen else ''}", kind="LEAD")
         now = dict(body)
         if "update" in res:
-            now = self.update(res, rid, body, first)
+            rid, body, now = self.update(res, rid, body, first)
         if "locked" in res:
             rid, now = self.locked(res, rid, now)
+        if "delete" in res:  # before the strangers: what the owner cannot delete either says nothing about them
+            self.deleted(res)
         rid, now = self.strangers(res, rid, body, now)
         self.missing(res, rid, now)
         self.bad_input(res, rid, now)
         if "pages" in res:
             self.pages(res)
-        if "delete" in res:
-            self.deleted(res, body)
 
     def update(self, res, rid, body, first):
         change = self.whole(res, body)
@@ -296,10 +317,15 @@ class Run:
             self.judge("saved", res, not a.broke, f"the owner's {res['update']} failed", a)
             self.say("NOT CHECKED", "stranger", res, f"changing by others: the owner's own {res['update']} was refused", a)
             res["no update"] = True
-            return dict(body)
+            return rid, body, dict(body)
         if first is None:
-            return {**body, **change}
+            return rid, body, {**body, **change}
         after = self.back(res, rid)
+        if not after.ok:
+            self.say("NOT CHECKED", "saved", res, f"the owner cannot read the record under its id after {res['update']} with {', '.join(res['change'])}: change a field that is no part of the id", after)
+            rid, _, body = self.make("owner", res)
+            res["moves"] = True
+            return rid, body, dict(body)
         for k, v in res["change"].items():
             old, new = list(_find(first.data, k)), list(_find(after.data, k))
             if not new:
@@ -309,7 +335,7 @@ class Run:
             else:
                 same = any(_same(o, s) for o in old for s in new)
                 self.judge("saved", res, False, f"{k}: {res['update']} was answered with success, " + ("and the old value is still there" if same else f"sent {json.dumps(v)[:40]}, reads {json.dumps(new[0])[:40]}"), a, "BUG" if same else "LEAD")
-        return {**body, **change}
+        return rid, body, {**body, **change}
 
     def locked(self, res, rid, now):
         for step in ("create", "update"):
@@ -343,15 +369,33 @@ class Run:
             if not self.shows(self.call("owner", res["list"]), fresh):
                 public.add("list")
                 self.say("NOT CHECKED", "stranger", res, f"{res['list']} does not show the owner a new record of theirs (more pages?)", a)
+        seen = self.seen(res, rid, now)
+        if seen is not None and seen[0] is None:  # a record that is not there refuses everybody
+            rid, _, body = self.make("owner", res)
+            now = dict(body)
+            seen = self.seen(res, rid, now)
+            if rid is None or seen[0] is None:
+                self.say("NOT CHECKED", "stranger", res, "the owner cannot read a record of their own any more, so every refusal would mean nothing", seen[1])
+                return rid, now
         views = [("other", "owner"), *([("other", "other")] if self.parents else []), ("nobody", "owner"), ("spoiled token", "owner")]
         for who, parent in views:  # with a parent, the other user also asks for the owner's record under a parent of his own
             own = " under a parent of their own" if (who, parent) == ("other", "other") else ""
-            for step in ("read", "list", "update", "delete"):
-                if step not in res or step in public or (own and "{parent}" not in res[step]) or (step == "update" and res.get("no update")):
+            if who == "nobody" and not self.who["owner"]:
+                continue
+            for step in ("read", "list", "update", "delete", "create"):
+                if step not in res or step in public or (own and "{parent}" not in res[step]) or res.get("no " + step):
                     continue
-                if who == "nobody" and not self.who["owner"]:
+                if step == "create":
+                    if who == "other" and (own or "{parent}" not in res["create"]):
+                        continue  # their own records they may make
+                    _, a, _ = self.make(who, res, parent="owner")
+                    what = f"{who}: {res['create']} " + ("made a record under the owner's parent" if who == "other" else "made a record")
+                    if a.status in REFUSED_INPUT:
+                        self.say("NOT CHECKED", "stranger", res, f"{who}: {res['create']} was refused as bad input, not for who asks", a)
+                    else:
+                        self.judge("stranger", res, not a.ok and not a.broke, what if a.ok else f"{who}: {res['create']}", a, "LEAD" if a.ok and "read" in public else "BUG")
                     continue
-                send = {**(body if res["update"].startswith("PUT") else {}), **{k: body.get(k, v) for k, v in res["change"].items()}} if step == "update" else None
+                send = self.other_values(res, body, now) if step == "update" else None
                 a = self.call(who, res[step], rid, send, parent=parent)
                 if a.broke:
                     self.judge("stranger", res, False, f"{who}{own}: {res[step]}", a)
@@ -362,7 +406,7 @@ class Run:
                 elif step == "read":
                     held = self.holds(a, now)
                     self.judge("stranger", res, not a.ok, f"{who}{own}: {res[step]} " + ("gives the owner's record" if held else "was answered with success, without the owner's values"), a, "BUG" if held else "LEAD")
-                elif a.status in (400, 409, 415, 422):
+                elif a.status in REFUSED_INPUT:
                     self.say("NOT CHECKED", "stranger", res, f"{who}{own}: {res[step]} was refused as bad input, not for whose record it is", a)
                 elif not a.ok:
                     self.judge("stranger", res, True, "", a)
@@ -371,15 +415,45 @@ class Run:
                     if back is None and step == "delete" and "list" in res:
                         back = self.call("owner", res["list"])
                         back.ok = self.shows(back, now)
-                    did = back is None or (not back.ok if step == "delete" else any(k in now and not _same(send[k], now[k]) and any(_same(send[k], s) for s in _find(back.data, k)) for k in send))
+                    did = back is None or not back.ok or (step == "update" and any(not _same(v, now.get(k)) and any(_same(v, s) for s in _find(back.data, k)) for k, v in send.items()))
                     self.judge("stranger", res, False, f"{who}{own}: {res[step]} " + (f"{'deleted' if step == 'delete' else 'changed'} the owner's record" if did else "was answered with success and did nothing"), a, "BUG" if did else "LEAD")
-                    if did and step == "delete":
-                        self.gone(res["delete"], rid)
+                    if did and (step == "delete" or back is not None and not back.ok):
+                        if step == "delete":
+                            self.gone(res["delete"], rid)
                         rid, _, body = self.make("owner", res)
                         now = dict(body)
+                        seen = self.seen(res, rid, now)
                     elif did:
-                        self.call("owner", res["update"], rid, {**send, **res["change"]})
+                        self.call("owner", res["update"], rid, {k: now.get(k, v) for k, v in send.items()})
+                        seen = self.seen(res, rid, now)
+            else:
+                after = self.seen(res, rid, now)
+                if after is not None and after[0] != seen[0]:
+                    lost = after[0] is None
+                    if lost and after[1].status not in (404, 410):
+                        self.say("NOT CHECKED", "stranger", res, f"{who}{own}: the owner cannot read the record after these calls, so the refusals may mean nothing", after[1])
+                    else:
+                        self.judge("stranger", res, False, f"{who}{own}: every call was refused, and the owner's record is {'gone' if lost else 'changed'} all the same", after[1])
+                    rid, _, body = self.make("owner", res)
+                    now = dict(body)
+                    seen = self.seen(res, rid, now)
+                    if rid is None or seen[0] is None:
+                        self.say("NOT CHECKED", "stranger", res, f"the owner has no readable record after the calls of {who}{own}; those that follow were not made", seen[1])
+                        break
         return rid, now
+
+    def seen(self, res, rid, now):
+        """What the owner reads in the fields of the plan, and the answer; None without a way to read."""
+        if not ("read" in res or "look" in res) or "blind" in res:
+            return None
+        a = self.back(res, rid)
+        return {k: list(_find(a.data, k)) for k in now} if a.ok else None, a
+
+    @staticmethod
+    def other_values(res, body, now):
+        """An update whose values are not the ones the record has now, or nobody could tell that it was done."""
+        send = {k: body[k] if k in body and not _same(body[k], now.get(k)) else v for k, v in res["change"].items()}
+        return {**(now if res["update"].startswith("PUT") else {}), **send}
 
     def missing(self, res, rid, now):
         like, odd = _other_ids(rid)
@@ -426,6 +500,8 @@ class Run:
                             _, a, _ = self.make("owner", res, swap=(k, v))
                     else:
                         a = self.call("owner", res[step], at, {x: y for x, y in full.items() if x != k} if name == "nothing" else {**full, k: v})
+                        if a.ok and "moves" in res:
+                            at = self.make("owner", res)[0]
                     tell_field(a, step, name, k)
         for (step, case), (a, *fields) in broke.items():  # one line for one cause
             self.judge("bad input", res, False, f"{step} with {case} for {', '.join(fields)}", a)
@@ -445,14 +521,17 @@ class Run:
                 else:
                     self.say("NOT CHECKED", "shown raw", res, f"{page} is no web page ({p.headers.get('Content-Type', 'no type')})", p)
 
-    def deleted(self, res, _):
+    def deleted(self, res):
         rid, a, body = self.make("owner", res)
         if rid is None:
             return self.say("NOT CHECKED", "deleted", res, "no further record could be made", a)
         listed = "list" in res and self.shows(self.call("owner", res["list"]), body)
         a = self.call("owner", res["delete"], rid)
         if not a.ok:
-            return self.judge("deleted", res, not a.broke, f"the owner's {res['delete']}", a)
+            res["no delete"] = True
+            if a.broke:
+                self.judge("deleted", res, False, f"the owner's {res['delete']}", a)
+            return self.say("NOT CHECKED", "deleted", res, f"the owner's own {res['delete']} was refused, so it was not tried by others", a)
         self.gone(res["delete"], rid)
         if "read" in res:
             b = self.call("owner", res["read"], rid)
@@ -470,7 +549,7 @@ class Run:
         kept = []
         for who, step, rid in dict.fromkeys(self.left):
             a = self.call(who, step, rid)
-            if not a.ok and a.status not in (404, 410):
+            if not a.ok and (a.status not in (404, 410) or rid in self.nobodys):  # a record of nobody is hidden from the owner, not gone
                 kept.append(f"{step.replace('{id}', rid)} ({a.status})")
         return kept
 
@@ -508,6 +587,12 @@ def _plan(path, hosts):
         for s in ("read", "update", "delete"):
             if s in res and "{id}" not in res[s]:
                 raise Usage(f"{res['name']}: {s} has no {{id}}")
+        inner = res.get("body")
+        if isinstance(inner, dict) and len(inner) == 1 and isinstance(next(iter(inner.values())), dict):  # {"note": {...}}: the fields are the inner ones
+            res["wrap"] = next(iter(inner))
+            for s in ("body", "change", "locked"):
+                if isinstance(res.get(s), dict) and list(res[s]) == [res["wrap"]]:
+                    res[s] = res[s][res["wrap"]]
         for s in ("body", "change", "locked"):
             if s in res and (not isinstance(res[s], dict) or not res[s]):
                 raise Usage(f"{res['name']}: {s} is an object of fields and values")
@@ -521,7 +606,7 @@ def _plan(path, hosts):
         if ("parent" in res) != any("{parent}" in str(res.get(s, "")) for s in (*STEPS, "look")) or "parent" in res and (not isinstance(res["parent"], dict) or set(res["parent"]) != {"owner", "other"}):
             raise Usage(f"{res['name']}: parent is {{\"owner\": id, \"other\": id}} and stands as {{parent}} in the calls, such as POST /tasks/{{parent}}/comments")
         if set(res.get("public", ())) - set(STEPS):
-            raise Usage(f"{res['name']}: public takes {', '.join(STEPS[1:])}")
+            raise Usage(f"{res['name']}: public takes {', '.join(STEPS)}")
         if "list" in res and "list" not in res.get("public", ()) and not any(isinstance(v, str) and "{n}" in v for v in res["body"].values()):
             raise Usage(f"{res['name']}: put {{n}} into one text of the body, so that the record can be told from others in the list")
     return plan
@@ -539,6 +624,8 @@ def main(a):
         return 0
     run = None
     try:
+        if not 0 < a.timeout <= 3600:
+            raise Usage("--timeout takes seconds, more than 0 and at most 3600")
         if not a.plan:
             raise Usage("name the plan file (--example prints one)")
         plan = _plan(a.plan, a.host or [])

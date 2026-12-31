@@ -21,10 +21,11 @@ Load this to test an API that keeps records for several users. The usual tests s
 - `records`, one entry per kind: `create` and `body` are needed; `read`, `update` with `change`, `delete` and `list` as far as they exist. Calls are written `"PATCH /notes/{id}"`.
 - `{n}` in a text of the body becomes a number, so that a record can be told from others in a list.
 - `id`: where the answer holds the id (`note.id`), or `body.name` when the name is the id. Without it: `id` anywhere in the answer, then the Location header.
-- `parent`: `{"owner": 11, "other": 12}` for nested records, `{parent}` in the calls. Point 4 is tried only with this.
+- `parent`: `{"owner": 11, "other": 12}` for nested records, `{parent}` in the calls. Point 4 is tried only with this, and whether the other user can make a record under the owner's parent.
 - `locked`: fields the caller must not set, each with a value that would be wrong.
 - `look`: a call that shows more than `read` does, such as the admin's list, to see a locked field there.
-- `public`: calls that everybody may make (`["read", "list"]`).
+- `public`: calls that everybody may make (`["read", "list"]`; `create` for a form without a login).
+- A body in a wrapper (`{"note": {...}}`) is written as the server wants it; the fields are the inner ones. `change` names a field that is no part of the id.
 - `pages`: web pages that show the record (`/view/{id}`), for the script check.
 
 The run makes its own records and deletes them. It writes, deletes and sends broken input, so it refuses any server but this computer; `--host NAME` allows a test server of yours. Use a scratch database.
@@ -33,4 +34,4 @@ The run makes its own records and deletes them. It writes, deletes and sends bro
 
 BUG (exit 1) is a fault by the plan. LEAD may be meant that way: a `DELETE` that says 200 for an id that never existed, a colour stored without its `#`. NOT CHECKED is no pass: say so in your report, and mend the plan where you can (`look`, a longer page of the list). Exit 2: no answer possible, for example when the other user cannot make a record either, since every refusal would then mean nothing.
 
-Tried on real servers: [RESEARCH.md](../RESEARCH.md), R-20261231-1. Point 4 named the published comment fault of Vikunja 2.1.0 and was silent on 2.9.1, where it is repaired.
+Tried on real servers: [RESEARCH.md](../RESEARCH.md), R-20261231-1. Point 4 named the published comment fault of Vikunja 2.1.0 and was silent on 2.9.1, where it is repaired; so did the check of deletes with File Browser 2.45.0 and 2.45.1 (CVE-2025-64523).

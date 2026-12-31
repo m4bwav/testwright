@@ -12,6 +12,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import api  # noqa: E402
@@ -69,12 +70,17 @@ class Notes(BaseHTTPRequestHandler):
             if not self.path.endswith("/"):
                 return self.send(307, to=self.path + "/")
             self.path = self.path.rstrip("/")
-        if not me and "open" not in faults:
+        if "cookie" in faults:
+            me = {"aaaaaaaaaaaa": "ann", "bbbbbbbbbbbb": "bob"}.get((re.search(r"sess=(\w+)", self.headers.get("Cookie", "")) or [0, ""])[1])
+        if not me and "open" not in faults and not ("make" in faults and verb == "POST"):
             return self.send(401, {})
         body = None
         if verb in ("POST", "PUT"):
             try:
                 body = json.loads(raw)
+                if "wrapped" in faults:
+                    body = body["note"] if isinstance(body, dict) else None
+                    assert body is not None
                 if "loose" not in faults:
                     assert isinstance(body, dict) and all(isinstance(body.get(k), str) and 0 < len(body[k]) < 5000 for k in ("title", "text"))
                 else:
@@ -98,11 +104,13 @@ class Notes(BaseHTTPRequestHandler):
                 if "numbers" in faults:  # every box counts from 1
                     n["id"] = sum(x["owner"] == me for x in self.server.all)
                     self.server.all.append(n); n["id"] += 1
-                return self.send(201, {"note": n})
+                return self.send(201, {"note": {"user": {"id": 7000}, **n}} if "user first" in faults else {"note": n})
             if "pages" in faults:
                 return self.send(200, [])
             return self.send(200, [n for n in notes.values() if n["owner"] == me or "list" in faults])
         i = self.path.rsplit("/", 1)[-1]
+        if "name" in faults:  # the title is the id
+            i = next((str(k) for k, x in notes.items() if x["title"] == unquote(i, errors="surrogatepass")), "none")
         n = notes.get(int(i)) if i.isdigit() else None
         if "numbers" in faults:
             n = next((x for x in notes.values() if x["owner"] == box[1] and str(x["id"]) == i), None)
@@ -112,6 +120,14 @@ class Notes(BaseHTTPRequestHandler):
             return self.send(500, {})
         if n is None or n.get("gone") and "undead" not in faults:
             return self.send(404, {})
+        if verb == "DELETE" and "keep" in faults and me == "ann":
+            return self.send(403, {})
+        if n["owner"] is None and "hidden" in faults:
+            return self.send(404, {})
+        if n["owner"] != me and "late" in faults and verb == "DELETE":  # says no when it is done
+            notes.pop(n["id"])
+        if n["owner"] != me and "late put" in faults and verb == "PUT":
+            n["text"] = body["text"]
         if n["owner"] != me and not {"GET": "read", "PUT": "write", "DELETE": "drop"}[verb] in faults and "open" not in faults and not (nested and "box" in faults):
             return self.send(200, {}) if "polite" in faults and verb == "DELETE" else self.send(403, {})
         if verb == "GET" and "blind" in faults:
@@ -262,13 +278,61 @@ class Api(unittest.TestCase):
         found, d = self.found("polite")
         self.assertEqual(found, {("LEAD", "stranger")}, d["found"])
 
+    def test_a_record_that_moves_with_the_change_is_not_a_refusal(self):
+        """Its id is the title, and the change renames it: every later call would ask for a record that is not there."""
+        record = {"id": "body.title", "change": {"title": "changed"}, "pages": None}
+        self.assertEqual(self.found("name", record=record)[0], {("NOT CHECKED", "saved")})
+        d = self.found("name", "read", "write", "drop", record=record)[1]
+        self.assertEqual({f["what"].split(" /")[0] for f in d["found"] if f["check"] == "stranger"}, {"other: GET", "other: PUT", "other: DELETE"}, d["found"])
+
+    def test_a_refusal_that_did_it_all_the_same(self):
+        for fault, word in {"late": "gone", "late put": "changed"}.items():
+            d = self.found(fault)[1]
+            self.assertEqual([f["what"].split(" (")[0] for f in d["found"]], [f"other: every call was refused, and the owner's record is {word} all the same"])
+
+    def test_what_the_owner_cannot_delete_says_nothing_about_others(self):
+        found, d = self.found("keep")
+        self.assertEqual(found, {("NOT CHECKED", "deleted")}, d["found"])
+        self.assertEqual(self.found()[1]["checks"]["stranger"] - d["checks"]["stranger"], 3)
+
+    def test_each_stranger_changes_a_value_that_is_not_there_yet(self):
+        """After bob's DELETE the record is a new one, with the first values again."""
+        whats = [f["what"] for f in self.found("open")[1]["found"] if f["check"] == "stranger"]
+        for who in ("other", "nobody", "spoiled token"):
+            self.assertIn(f"{who}: PUT /notes/{{id}} changed the owner's record (200)", whats)
+
+    def test_who_may_make_a_record(self):
+        d = self.found("make")[1]
+        self.assertEqual([f["what"] for f in d["found"]], ["nobody: POST /notes made a record (201)", "spoiled token: POST /notes made a record (201)"])
+        self.assertEqual((len(d["left_behind"]), len(self.server.notes)), (2, 2), "nobody can delete the records of nobody, and the report says so")
+        self.assertEqual(len(self.found("make", "hidden")[1]["left_behind"]), 2)
+        self.assertEqual(self.found("make", record={"public": ["create"]})[0], set())
+        nested = {**{k: self.PLAN["records"][0][k].replace("/notes", "/box/{parent}/notes") for k in ("create", "read", "update", "delete", "list")}, "parent": {"owner": "ann", "other": "bob"}}
+        self.assertIn("other: POST /box/{parent}/notes made a record under the owner's parent (201)", [f["what"] for f in self.found("open", record=nested)[1]["found"]])
+
+    def test_a_body_in_a_wrapper(self):
+        record = {"body": {"note": {"title": "note {n}", "text": "hello"}}, "change": {"note": {"text": "changed"}}}
+        found, d = self.found("wrapped", record=record)
+        self.assertEqual(found, set(), d["found"]); self.assertEqual(d["checks"], self.found()[1]["checks"])
+        self.assertIn(("BUG", "saved"), self.found("wrapped", "echo", record=record)[0])
+
+    def test_every_cookie_is_spoiled(self):
+        plan = {w: {"Cookie": f"sess={t}; theme=darkmode"} for w, t in (("owner", "aaaaaaaaaaaa"), ("other", "bbbbbbbbbbbb"))}
+        self.assertEqual(self.found("cookie", plan=plan)[0], set())
+        self.assertEqual(api.Run._spoil("Basic YW5uOnBhc3M9OTk="), "Basic YW5uOnAhc3M9OTk=")
+
+    def test_the_nearest_id(self):
+        self.assertEqual(self.found("user first", record={"id": None})[0], set())
+        self.assertEqual(api._nearest({"data": {"user": {"id": 1}, "id": 5}}, "id"), 5)
+        self.assertIsNone(api._nearest({"data": [{"id": None}]}, "id"))
+
     def test_public_calls_are_left_out(self):
         self.assertEqual(self.found("read", "list", record={"public": ["read", "list"]})[0], set())
 
     def test_a_server_that_counts_requests_is_not_passed(self):
         found, d = self.found("slow down")
         self.assertIn("NOT CHECKED", {k for k, _ in found}); self.assertNotIn("BUG", {k for k, _ in found}, d["found"])
-        self.assertTrue(any("counts requests" in f["what"] for f in d["found"])); self.assertLess(d["checks"]["bad input"], 5)
+        self.assertTrue(any("counts requests" in f["what"] for f in d["found"])); self.assertLess(d["checks"].get("bad input", 0), 5)
 
     def test_the_other_user_must_work(self):
         code, _, err = self.ask(plan={"other": {"Authorization": "Bearer expired"}})
@@ -296,6 +360,11 @@ class Api(unittest.TestCase):
         self.assertEqual(self.tw()[0], 2); self.assertEqual(self.tw("no-such.json")[0], 2)
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "p.json"; p.write_text("{", encoding="utf-8"); self.assertIn("is no JSON", self.tw(str(p))[2])
+
+    def test_a_timeout_that_is_none(self):
+        for t in ("0", "-1", "nan", "inf"):
+            code, _, err = self.ask(args=("--timeout", t))
+            self.assertEqual(code, 2); self.assertIn("--timeout takes seconds", err)
 
     def test_the_example_is_a_plan(self):
         code, out, _ = self.tw("--example"); self.assertEqual(code, 0)
