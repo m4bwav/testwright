@@ -105,6 +105,10 @@ Commands:
                                 does a server leave open files, memory or threads behind with every request? asks it
                                 n times and samples it on the way: LEAK (exit 1) still rises at the end, LEVELS OFF is
                                 a cache that filled, UNSURE (exit 2) needs a longer run; this computer only
+  api PLAN.json [--host NAME] [--timeout 20] [--json] | --example
+                                an HTTP API asked as its owner, as another user and as nobody: changes that were not
+                                saved, records that others can read, change or delete, fields the caller must not set,
+                                missing and deleted ids, broken input; exit 1 on a BUG; it writes, so this computer only
   invented PATH... [--all] [--mixed] [--json]
                                 random numbers returned as measurements (a stubbed latency, accuracy or
                                 coverage) in JavaScript, TypeScript and Python; exit 1 when any
@@ -119,6 +123,7 @@ broken and soak: 3 when what they ran had not ended after --timeout seconds. It 
 # harvestwright: ishandutta2007-awesome-claude-skills https://github.com/ishandutta2007/Awesome-Claude-Skills tier - 2026-12-16 (weight, in weight.py)
 # harvestwright: ishandutta2007-claude-agent-orchestration https://github.com/ishandutta2007/claude-agent-orchestration tier - 2026-12-22 (invented, in invented.py)
 # harvestwright: oa-soak https://github.com/marketcalls/openalgo tier - 2026-12-30 (soak, in soak.py)
+# harvestwright: book api-testing-development-postman-2nd (Westerveld) - 2026-12-31 (api, in api.py)
 # harvestwright: 2607.22883 https://arxiv.org/abs/2607.22883 tier - 2026-12-22 (spec, in spec.py)
 # harvestwright: 2610.24545 https://arxiv.org/abs/2610.24545 tier - 2026-12-22 (badmodel, in badmodel.py)
 # harvestwright: w7221021874 https://doi.org/10.1145/3832783.3834367 tier - 2026-12-22 (perf on repeated runs, in runs.py)
@@ -1287,6 +1292,8 @@ def main(argv=None):
     p.add_argument("--url", action="append"); p.add_argument("--cmd", dest="test_cmd"); p.add_argument("-n", type=int, default=1800)
     p.add_argument("--dir", default="."); p.add_argument("--wait", type=float, default=30.0); p.add_argument("--timeout", type=float, default=600.0)
     p.add_argument("--errors-ok", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("api"); p.add_argument("plan", nargs="?"); p.add_argument("--host", action="append"); p.add_argument("--example", action="store_true")
+    p.add_argument("--timeout", type=float, default=20.0); p.add_argument("--json", action="store_true")
     p = sub.add_parser("quieted"); p.add_argument("patch", nargs="?"); p.add_argument("--base"); p.add_argument("--dir", default=".")
     p.add_argument("--top", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
@@ -1386,6 +1393,9 @@ def main(argv=None):
         if a.cmd == "badfile":
             import badfile
             return badfile.run(a.file, a.test_cmd, a.dir, a.only, a.timeout, a.json)
+        if a.cmd == "api":
+            import api
+            return api.main(a)
         if a.cmd == "soak":
             import soak
             return soak.main(a)

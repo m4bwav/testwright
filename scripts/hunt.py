@@ -30,7 +30,7 @@ CATALOG = {
     "time-and-locale": ("any", 2, "midnight, DST, leap day, year end, slow clock, other time zones and locales, decimal comma"),
     "resource-stress": ("any", 2, "low memory, full disk, slow or dropped network, huge inputs, long sessions, many entities"),
     "config-matrix": ("any", 2, "pairwise over settings, platforms, resolutions, flags (tw.py pairwise)"),
-    "permission-abuse": ("web api app", 2, "act as another user, skip steps, replay requests, edit hidden fields and ids, call admin endpoints"),
+    "permission-abuse": ("web api app", 2, "act as another user, skip steps, replay requests, edit hidden fields and ids, call admin endpoints (tw.py api tries a second user on every call)"),
     "bug-siblings": ("any", 3, "from a confirmed bug: find its root cause, then every other place with the same cause (same call, same pattern, copied code)"),
     "churn-hotspots": ("any", 2, "hunt in files with the most recent commits and fixes; bugs cluster where code changes"),
     "doc-vs-behaviour": ("framework cli api", 2, "do what the docs, README, types and examples say; every mismatch is a bug in one of them"),

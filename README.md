@@ -61,6 +61,7 @@ python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no 
 python scripts/tw.py sometimes --cmd "pytest tests/test_x.py" --base HEAD
 python scripts/tw.py badfile state.json --cmd "python app.py add {}"
 python scripts/tw.py soak --server "python app.py" --port 8000 --url http://127.0.0.1:8000/
+python scripts/tw.py api plan.json
 ```
 
 [Python 3.9 or later](https://github.com/m4bwav/testwright/wiki/Install-Python), standard library only. diff-cover is used when installed.
