@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.13.0 (2026-12-31)
+
+- New `tw.py api PLAN.json` (code in `scripts/api.py`): asks an HTTP API as the owner of a record, as another user, with a spoiled token and as nobody, and reads back what each call did. It names changes that were not saved, records that others can read, change, delete or see in the list (also under a parent of their own), fields the caller must not set, wrong answers for missing and deleted ids, 5xx for broken input, and script text shown raw. `--example` prints a plan. This computer only, unless `--host` names a test server. Reason: R-20261231-1.
+- references/api.md: what tests of an API leave out, and how to write the plan. SKILL.md, section 4; references/bughunt.md.
+
 ## 0.12.1 (2026-12-30)
 
 - `tw.py lint` finds more Python test objects that are built with their constructor skipped. `torch.nn.Module.__init__(x)`, or the `__init__` of any class that the imports show to be another one than the class that was built, no longer passes for the object's own constructor. Reason: it prepares the base class only, so the test sets the rest by hand and passes when the real constructor is broken. Of 62 such tests in sglang, PyTorch, verl and Spyder it finds 58, before 24. The rule comes from the test reviewer of [nanolize](https://github.com/NVlabs/nanolize) by NVIDIA.

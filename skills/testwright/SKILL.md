@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.12.1
+  version: 0.13.0
 ---
 
 # testwright
@@ -60,6 +60,7 @@ Scope: all testing, in any language and stack, of any kind. The method (risk-fir
 10. Code that reads the output of another program needs one test for each way that program can fail, with its real answer saved as a fixture: not reachable, not prepared (no restore, no lockfile), readable only in part, nothing there to read. Each must read differently from "nothing found". (L-032)
 11. A program that keeps a file must survive finding it damaged. `TW badfile state.json --cmd "python app.py add {}"` runs it on 11 to 14 bad copies (cut off, empty, other encoding, read-only, locked, and for a CSV file a column added, moved or named twice; `--dir` for a whole folder) and names the ones that crash it or that it writes over: [quality](../../references/quality.md#files-that-are-damaged).
 12. A server passes every test and still dies after a week, when each request leaves an open file, a thread or some memory behind. `TW soak --server "python app.py" --port 8000 --url http://127.0.0.1:8000/search?q=a` (or `--pid N` for one that runs) asks 1,800 times and samples it on the way. LEAK (exit 1) still rises at the end, LEVELS OFF is a cache that filled, UNSURE (2) is no pass. Memory is judged for Python only: [quality](../../references/quality.md#a-server-that-runs-for-weeks).
+13. An API with users is mostly tested as one user, by the answer to the same call. `TW api plan.json` asks a server on this computer as the owner, as another user and as nobody, and reads back what was saved: [api](../../references/api.md).
 
 ## 5. Legacy code without tests
 
