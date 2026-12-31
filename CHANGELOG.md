@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.13.1 (2026-12-31)
+
+- references/python.md: how to learn where a test hangs (pytest's `faulthandler_timeout`, and what to use with unittest). Reason: the page had reports, reruns and coverage, and nothing for a run that never ends. Tried on a test that takes a lock twice: without the options the run waits until somebody ends it and says nothing, with them it stops after the limit and names the line. After Dmitry Vostokov, Python Debugging for AI, Machine Learning, and Cloud Computing, 2024 (ch. 3, 12): take the stacks of a hanging process before you end it.
+- references/bughunt.md: after a fix, run a sanitizer again on the same input, since the first report hides the next. After Akihiro Oguri, Hands-On Linux Application Debugging with QEMU (ch. 9); book rule, not tried here.
+
 ## 0.13.0 (2026-12-31)
 
 - New `tw.py api PLAN.json` (code in `scripts/api.py`): asks an HTTP API as the owner of a record, as another user, with a spoiled token and as nobody, and reads back what each call did. It names changes that were not saved, records that others can read, change, delete or see in the list (also under a parent of their own), fields the caller must not set, wrong answers for missing and deleted ids, 5xx for broken input, script text shown raw, and records that nobody at all or a stranger can make. A refused call is checked too: the owner reads the record again afterwards. `--example` prints a plan. This computer only, unless `--host` names a test server. Reason: R-20261231-1.

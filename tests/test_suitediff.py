@@ -21,6 +21,9 @@ def tests(spec):
     return [{"name": w[:-1], "status": {"+": "passed", "-": "failed", "~": "skipped"}[w[-1]]} for w in spec.split()]
 
 
+tests.__test__ = False  # a helper: pytest took it for a test and reported an error
+
+
 class Compare(unittest.TestCase):
     def names(self, before, after, key):
         return [r if isinstance(r, str) else r["name"] for r in suitediff.compare(tests(before), tests(after))[key]]
