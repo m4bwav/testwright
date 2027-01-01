@@ -260,8 +260,12 @@ def run(cmd, seeds=2, alone=True, setup=None, timeout=600, top=10, cwd=None, as_
                 say(f"{name}: {len(odd)} results change" if odd else f"{name}: the same")
             for t in odd:
                 if t not in loose:
-                    found.setdefault(t, {"test": t, "as it is": "fails" if base[t][0] else "passes", "changes": [], "says": (got[t] if got[t][0] else base[t])[1], "order": list(got)})["changes"].append(name)
-        compare("a second time in the same folder", {}, twice=True)
+                    row = found.setdefault(t, {"test": t, "as it is": "fails" if base[t][0] else "passes", "changes": []})
+                    if row["changes"] in ([], [again]):     # the second time ran in the same order: the search needs another one
+                        row.update(says=(got[t] if got[t][0] else base[t])[1], order=list(got))
+                    row["changes"].append(name)
+        again = "a second time in the same folder"
+        compare(again, {}, twice=True)
         compare("backwards", {"reverse": True})
         for s in range(1, seeds + 1):
             compare(f"shuffle {s}", {"seed": s})
@@ -279,7 +283,7 @@ def run(cmd, seeds=2, alone=True, setup=None, timeout=600, top=10, cwd=None, as_
             if t in loose:
                 continue
             rows.append(row)
-            if row["changes"] == ["a second time in the same folder"] or len(rows) > top:
+            if row["changes"] == [again] or len(rows) > top:
                 continue
             a, b, narrow = order[:order.index(t)], got[:got.index(t)], row["changes"] == ["its file alone"]
             if narrow:                      # a file that is only imported counts too, and all are, before the first test runs

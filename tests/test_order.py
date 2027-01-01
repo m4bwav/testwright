@@ -77,6 +77,10 @@ class Order(unittest.TestCase):
         row, res = self.one({"test_a.py": "from pathlib import Path\ndef test_v():\n    assert not Path('o.txt').exists()\n    Path('o.txt').write_text('x')\n"})
         self.assertEqual((row["changes"], res["left_behind"]), ([AGAIN], ["o.txt"]))
 
+    def test_broken_by_what_another_leaves_in_the_folder(self):
+        row, _ = self.one({"test_a.py": "from pathlib import Path\ndef test_v(): assert not Path('o.txt').exists()\ndef test_m(): pass\ndef test_p(): Path('o.txt').write_text('x')\n"})
+        self.assertEqual((row["changes"], row["why"], row["tests"]), (["a second time in the same folder", BACK], "broken by", ["test_a.py::test_p"]))
+
     def test_needs_another_file_to_be_imported(self):
         row, _ = self.one({"test_a.py": "import sys\ndef test_v(): assert 'made_up' in sys.modules\n", "test_b.py": "def test_x(): pass\n",
                            "test_c.py": "import sys\nsys.modules['made_up'] = 1\ndef test_y(): pass\n"})
