@@ -3,7 +3,7 @@ name: testwright
 description: "Test any code in any language or stack, any kind of test: unit, integration, end-to-end, API, property-based, mutation, snapshot and visual, performance, data and pipeline, game, manual and exploratory. Hunt bugs in any product (game, website, app, API, framework) with strategies that learn what finds bugs there. Plan tests by risk, run a suite into one summary (failures, flaky reruns, slow tests, changed-line coverage), judge suite quality (mutation, assertions that never fail, tests of mocks), pin legacy code with characterization tests, test games. Knows .NET, Unity, TypeScript/npm, Python and Roblox Luau so far and adds a reference for each new stack it meets. Use on 'what should I test', 'write tests for this', 'run the tests and tell me what failed', 'is this test flaky', 'are my tests any good', 'coverage on my diff', 'add tests before I refactor this', 'test my Go service', 'test my Unity game', 'hunt for bugs in my game', 'find bugs in this site'. Not for skill evals (evergreen-test)."
 license: MIT
 metadata:
-  version: 0.14.0
+  version: 0.15.0
 ---
 
 # testwright
@@ -72,7 +72,7 @@ Play-mode tests, simulated input, seed replays, save/load round trips with old s
 
 ## 7. Bug hunt
 
-When asked to find unknown bugs in a product rather than test a change: `TW hunt init "<product>" --kind game|web|app|cli|api|framework`, then rounds of `TW hunt pick`, a time-boxed strategy, a confirmed minimal repro per bug, and `TW hunt record`. Each confirmed bug adds a sibling hunt (`TW hunt variant --parent`). `TW hunt report` shows what pays. Loop, oracles and strategy catalog: [bughunt](../../references/bughunt.md).
+When asked to find unknown bugs in a product rather than test a change: `TW hunt init "<product>" --kind game|web|app|cli|api|framework`, then rounds of `TW hunt pick`, a time-boxed strategy, a confirmed minimal repro per bug, and `TW hunt record`. Each confirmed bug adds a sibling hunt (`TW hunt variant --parent`). What was seen once and not again is an open lead (`TW hunt lead "..."`), never a false alarm. `TW hunt report` shows what pays, the open leads, and the parts on the map (`TW hunt area "refunds"`) that nobody looked at. Loop, oracles and strategy catalog: [bughunt](../../references/bughunt.md).
 
 ## 8. A new stack
 

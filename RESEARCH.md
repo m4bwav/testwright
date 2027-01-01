@@ -38,6 +38,14 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20270101-2 · 2027-01-01 · What a hunt leaves behind: sightings without a repro, and parts nobody looked at
+- Summary: James Bach and Michael Bolton, Taking Testing Seriously (2026, ch. 3, 9), argue from experience that what was seen once will come again, that the first of two faults met together is the one that gets lost, and that a report owes its reader the parts that were not tested. Our hunt reference told the agent to record a lead without a repro as false. Tried on two local models (gemma4 26b, qwen3-coder 30b) with 6 made-up hunt notes each, old and new text: the sighting was kept as unexplained in 2 of 12 reports before and in 11 of 12 after. A first wording said when to file a lead but not that a bug with a repro is none, and one model filed every bug as a lead; in 8 notes without a sighting the final wording made no report name an ordinary bug as open. Naming the untouched parts did not get better by the text alone (22 of 36 both times), so the ledger keeps them and the report prints them. The list of further signs of a fault and the two catalog lines are book rules, unverified by use; nobody has kept a hunt ledger on this PC yet.
+- `keyboard-only`: Gayathri Mohan, Full Stack Testing (2022), ch. 9. Of 40 front pages of strangers' sites about 15 had a stop with Tab where nothing showed the focus; sitewright's `sw.py keys` finds these without a person.
+- Track: subject
+- Sources: the two books
+- Magnitude: minor
+- Applied: 0.15.0
+
 ### R-20270101-1 · 2027-01-01 · Does a suite lean on its order?
 - Summary: from Gerard Meszaros, xUnit Test Patterns, 2007 (ch. 16, Erratic Test): run the tests backwards to find those that lean on each other, run them twice to find those that leave something behind. Measured before it was built. Our own 15 pytest suites: nothing. 30 public Python projects, of which 23 gave an answer on Windows: seven had tests that lean on something outside themselves (arrow 2, boltons 1, faker 2, freezegun 10, parso 1, structlog 15; tqdm's suite hangs in three other orders). Held out, after the last change to the method: 24 more projects, 22 answers, three with such tests (jsonschema 3, webob 5, cookiecutter 7). For each of these three, and for structlog, parso and tqdm, the order that was named was run by hand with plain pytest: it fails, the other order passes. Running a suite a second time as it is found none of the ten.
 - What the causes look like: a custom class that registers itself (arrow, jsonschema), a shared random state (faker), a module-level "warn once" or version patch that is not put back (webob), a file run alone that needs a module another file imports (cookiecutter, structlog). Each way of looking found some that the others did not: backwards parso, a shuffle boltons, each file alone structlog.

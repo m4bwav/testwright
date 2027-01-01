@@ -66,6 +66,25 @@ class HuntTests(unittest.TestCase):
         call("hunt", "init", "c", "--kind", "cli", "--ledger", self.led)
         self.assertEqual(call("hunt", "record", "nope", "--ledger", self.led)[0], 2)
 
+    def test_areas_and_leads_reach_the_report(self):
+        call("hunt", "init", "shop", "--kind", "web", "--ledger", self.led)
+        self.assertIn("nobody can say what was not looked at", call("hunt", "report", "--ledger", self.led)[1])
+        for args in (("cart", "--depth", "3"), ("cart", "--depth", "1"), ("refunds",), ("admin", "--why-not", "owner tests it")):
+            self.assertEqual(call("hunt", "area", *args, "--ledger", self.led)[0], 0)
+        self.assertEqual(call("hunt", "area", "cart", "--depth", "4", "--ledger", self.led)[0], 2)
+        self.assertEqual(call("hunt", "lead", "total jumped once", "--ledger", self.led)[0], 0)
+        self.assertEqual(call("hunt", "lead", "no such", "--is", "bug", "--ledger", self.led)[0], 2)
+        self.assertEqual(call("hunt", "lead", "x", "--parent", "nope", "--ledger", self.led)[0], 2)
+        self.assertEqual(call("hunt", "lead", "  ", "--ledger", self.led)[0], 2)
+        out = call("hunt", "report", "--ledger", self.led)[1]
+        for line in ("OPEN, seen and not explained: total jumped once", "rare, long or combined cases: cart", "NOT LOOKED AT: refunds\n", "left out on purpose: admin (owner tests it)"):
+            self.assertIn(line, out)
+        call("hunt", "area", "admin", "--depth", "1", "--ledger", self.led)  # looked at after all
+        call("hunt", "lead", "total jumped once", "--is", "false", "--ledger", self.led)
+        r = json.loads(call("hunt", "report", "--json", "--ledger", self.led)[1])
+        self.assertEqual((r["open_leads"], r["left_out"], r["areas"]["admin"], r["areas"]["cart"]), ([], {}, 1, 3))
+
+
 
 if __name__ == "__main__":
     unittest.main()
