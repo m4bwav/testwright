@@ -6,9 +6,11 @@ ranks strategies by Thompson sampling over a Gamma-Poisson prior (bugs per run) 
 catalog, so strategies that keep finding bugs in this product get more turns
 and untried ones still get explored. `variant` records a strategy the hunter
 derived from a finding (a new seed, a sibling of a found bug), which becomes
-pickable like any other.
+pickable like any other. `area` keeps the parts of the product with how deep the
+hunt went there, `lead` what was seen and not explained, so the report can name both.
 Standard library only.
 """
+# areas and leads: harvestwright: taking-testing-seriously-james-bach Bach and Bolton (2025), ch. 3 and 9 tier A 2027-01-01
 import json
 import os
 import random
@@ -18,14 +20,14 @@ from datetime import date
 # name: (product kinds it fits, prior hit weight 1-3, one-line how)
 CATALOG = {
     "smoke-crawl": ("web game app cli api", 3, "visit every reachable screen, route, command or endpoint once; any error, 500, crash or console error is a bug"),
-    "boundary-values": ("any", 3, "empty, one, max, max+1, negative, zero, unicode, very long, whitespace for every input"),
+    "boundary-values": ("any", 3, "empty, one, max, max+1, negative, zero, unicode, very long, whitespace for every input; take the longest legal value on through every later view, search, print and export"),
     "invalid-input": ("any", 3, "wrong types, malformed files, truncated saves, bad JSON, missing fields"),
     "property-fuzz": ("framework cli api", 3, "random inputs against invariants (round trip, idempotent, never throws, ordering kept) with Hypothesis, fast-check or FsCheck; shrink the failure"),
     "coverage-fuzz": ("framework cli", 2, "coverage-guided fuzzer (libFuzzer, AFL++, Atheris, Jazzer, cargo-fuzz) on parsers and decoders with a seed corpus"),
     "differential": ("framework cli api", 3, "same input to two implementations, versions or settings (old release, reference impl, debug vs release); any difference is a lead"),
     "metamorphic": ("any", 2, "change the input in a way with a known effect on the output (scale, reorder, add a no-op) and check the effect holds; for code with no oracle"),
     "round-trip": ("any", 3, "save then load, export then import, serialize then parse, undo then redo; compare"),
-    "state-sequences": ("game web app api", 3, "random or model-based sequences of actions, including out-of-order, repeated and interrupted ones (back button, double submit, pause mid-load)"),
+    "state-sequences": ("game web app api", 3, "random or model-based sequences of actions, including out-of-order, repeated and interrupted ones (back button, double submit, pause mid-load) and steps that should change nothing (resize, log out and in, erase and retype)"),
     "concurrency": ("web app api framework", 2, "two tabs, two clients, parallel requests, races on the same record, retries"),
     "time-and-locale": ("any", 2, "midnight, DST, leap day, year end, slow clock, other time zones and locales, decimal comma"),
     "resource-stress": ("any", 2, "low memory, full disk, slow or dropped network, huge inputs, long sessions, many entities"),
@@ -37,11 +39,13 @@ CATALOG = {
     "error-paths": ("any", 2, "force each error branch (fault injection, kill the dependency, throw from a mock, damage its files with tw.py badfile) and check recovery"),
     "game-bot-explore": ("game", 3, "bot with random or curiosity-driven inputs; flag stuck, out of bounds, falling through floors, NaN positions, softlocks, frame spikes"),
     "game-economy-exploit": ("game", 2, "look for infinite money, duplication, negative prices, stacking buffs, sequence breaks"),
+    "keyboard-only": ("web app", 2, "finish each main flow without a mouse: focus always to be seen, no trap, nothing that only a click reaches, Escape closes what opened"),
     "visual-diff": ("web game app", 2, "screenshots across sizes, themes and languages compared to a baseline; clipped text, overlap, missing assets"),
     "exploratory-tour": ("any", 2, "a timed charter (tour: money, landmark, back alley, saboteur, obsessive) by an agent driving the product like a user"),
     "llm-hypothesis": ("any", 2, "read the code, write ten specific 'this probably breaks when...' guesses, then try each with a runnable repro"),
 }
 
+DEPTH = ["not looked at", "usual path", "usual path and wrong input", "rare, long or combined cases"]
 KINDS = ["game", "web", "app", "cli", "api", "framework"]
 
 
@@ -132,6 +136,49 @@ def record(path, strategy, minutes, bugs, dupes, false, titles, lesson):
     return 0
 
 
+def area(path, name, depth, why_not):
+    """Put a part of the product on the map, or say how deep the hunt went there. The deepest visit counts."""
+    led = _load(path)
+    if led is None:
+        print(f"no ledger at {path}; run hunt init first", file=sys.stderr)
+        return 2
+    if depth is not None and not 0 <= depth < len(DEPTH):
+        print(f"--depth is 0 to {len(DEPTH) - 1}: " + ", ".join(f"{i} {d}" for i, d in enumerate(DEPTH)), file=sys.stderr)
+        return 2
+    a = led.setdefault("areas", {}).setdefault(name, {"depth": 0})
+    a["depth"] = max(a["depth"], depth or 0)
+    if why_not:
+        a["why_not"] = why_not
+    if a["depth"]:
+        a.pop("why_not", None)
+    _save(path, led)
+    print(f"{name}: " + (f"left out, {a['why_not']}" if a.get("why_not") else DEPTH[a["depth"]]))
+    return 0
+
+
+def lead(path, title, state, strategy):
+    """Something seen once: open until it is a bug with a repro or a false alarm with a reason."""
+    led = _load(path)
+    if led is None:
+        print(f"no ledger at {path}; run hunt init first", file=sys.stderr)
+        return 2
+    if strategy and strategy not in led["strategies"]:
+        print(f"unknown strategy {strategy}", file=sys.stderr)
+        return 2
+    leads = led.setdefault("leads", [])
+    old = next((x for x in leads if x["title"] == title), None)
+    if old is None and state != "open":
+        print("no such lead; open ones: " + ("; ".join(x["title"] for x in leads if x["state"] == "open") or "none"), file=sys.stderr)
+        return 2
+    if old is None:
+        old = {"date": date.today().isoformat(), "strategy": strategy, "title": title}
+        leads.append(old)
+    old["state"] = state
+    _save(path, led)
+    print(f"lead {state}: {title}")
+    return 0
+
+
 def variant(path, name, parent, how):
     led = _load(path)
     if led is None:
@@ -168,6 +215,11 @@ def report(path, as_json):
     untried = sorted(n for n, s in led["strategies"].items() if not s["runs"] and not s.get("retired"))
     dry = [r["strategy"] for r in rows if r["runs"] >= 3 and r["bugs"] == 0]
     out = {"product": led["product"], "strategies": rows, "untried": untried, "dry": dry, "bugs": len(led["bugs"]), "lessons": led["lessons"][-5:]}
+    areas = led.get("areas", {})
+    out["open_leads"] = [x["title"] for x in led.get("leads", []) if x["state"] == "open"]
+    out["areas"] = {n: a["depth"] for n, a in areas.items()}
+    out["not_looked_at"] = [n for n, a in areas.items() if not a["depth"] and not a.get("why_not")]
+    out["left_out"] = {n: a["why_not"] for n, a in areas.items() if a.get("why_not")}
     if as_json:
         print(json.dumps(out))
         return 0
@@ -178,6 +230,18 @@ def report(path, as_json):
         print("dry (3+ runs, nothing found): " + ", ".join(dry))
     if untried:
         print("untried: " + ", ".join(untried))
+    for t in out["open_leads"]:
+        print(f"  OPEN, seen and not explained: {t}")
+    for i in range(len(DEPTH) - 1, 0, -1):
+        names = [n for n, d in out["areas"].items() if d == i]
+        if names:
+            print(f"{DEPTH[i]}: " + ", ".join(names))
+    if out["not_looked_at"]:
+        print("NOT LOOKED AT: " + ", ".join(out["not_looked_at"]))
+    for n, why in out["left_out"].items():
+        print(f"left out on purpose: {n} ({why})")
+    if not out["areas"]:
+        print("no areas on the map (hunt area NAME), so nobody can say what was not looked at")
     for l in out["lessons"]:
         print(f"  lesson [{l['strategy']}] {l['lesson']}")
     return 0

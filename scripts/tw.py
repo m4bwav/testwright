@@ -1305,13 +1305,16 @@ def main(argv=None):
     p.add_argument("--top", type=int, default=20); p.add_argument("--json", action="store_true")
     p = sub.add_parser("invented"); p.add_argument("paths", nargs="+"); p.add_argument("--all", action="store_true")
     p.add_argument("--mixed", action="store_true"); p.add_argument("--json", action="store_true")
-    p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "pick", "record", "variant", "report", "catalog"])
+    p = sub.add_parser("hunt"); p.add_argument("action", choices=["init", "area", "pick", "record", "lead", "variant", "report", "catalog"])
     p.add_argument("name", nargs="?"); p.add_argument("--ledger", default=".testwright/hunt.json")
     p.add_argument("--kind"); p.add_argument("-n", type=int, default=3); p.add_argument("--seed", type=int)
     p.add_argument("--minutes", type=int, default=0); p.add_argument("--bugs", type=int, default=0)
     p.add_argument("--dupes", type=int, default=0); p.add_argument("--false", dest="false_", type=int, default=0)
     p.add_argument("--title", action="append", default=[]); p.add_argument("--lesson"); p.add_argument("--parent")
     p.add_argument("--how"); p.add_argument("--json", action="store_true")
+    p.add_argument("--depth", type=int, help="hunt area: 1 usual path, 2 and wrong input, 3 rare, long or combined cases")
+    p.add_argument("--why-not", help="hunt area: why this part is left out on purpose")
+    p.add_argument("--is", dest="state", choices=["open", "bug", "false"], default="open", help="hunt lead")
     p = sub.add_parser("serve"); p.add_argument("--server", action="append", default=[])
     p.add_argument("--port", action="append", type=int, default=[])
     p.add_argument("--timeout", type=float, default=30.0)
@@ -1430,6 +1433,10 @@ def main(argv=None):
                 return hunt.init(a.ledger, a.name, a.kind or "")
             if a.action == "record":
                 return hunt.record(a.ledger, a.name, a.minutes, a.bugs, a.dupes, a.false_, a.title, a.lesson)
+            if a.action == "area":
+                return hunt.area(a.ledger, a.name, a.depth, a.why_not)
+            if a.action == "lead":
+                return hunt.lead(a.ledger, a.name, a.state, a.parent)
             if not a.how:
                 print("hunt variant needs --how", file=sys.stderr); return 2
             return hunt.variant(a.ledger, a.name, a.parent, a.how)
