@@ -10,7 +10,7 @@ pickable like any other. `area` keeps the parts of the product with how deep the
 hunt went there, `lead` what was seen and not explained, so the report can name both.
 Standard library only.
 """
-# areas and leads: harvestwright: taking-testing-seriously-james-bach Bach and Bolton (2025), ch. 3 and 9 tier A 2027-01-01
+# areas and leads: harvestwright: taking-testing-seriously-james-bach Bach and Bolton (2026), ch. 3 and 9 tier A 2027-01-01
 import json
 import os
 import random
