@@ -8,6 +8,7 @@ Then the tests before it are halved until the one is left that breaks it, or the
 """
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -217,7 +218,8 @@ def run(cmd, seeds=2, alone=True, setup=None, timeout=600, top=10, cwd=None, as_
         raise ValueError("--seeds must be 0 or more and --top 1 or more")
     if not root.is_dir():
         raise ValueError(f"no folder {root}")
-    if str(root).lower() in cmd.lower().replace("/", os.sep):
+    program = re.match(r'\s*(?:"([^"]+)"|(\S+))', cmd)
+    if program and str(root).lower() in cmd[program.end():].lower().replace("/", os.sep):
         raise ValueError("--cmd names your folder, so it would test your files and not the copy: give its paths relative to --dir")
 
     def say(text):
@@ -225,6 +227,11 @@ def run(cmd, seeds=2, alone=True, setup=None, timeout=600, top=10, cwd=None, as_
     tmp = Path(tempfile.mkdtemp(prefix="tw-order-"))
     try:
         suite = Suite(root, cmd, tmp, timeout, setup, say)
+        if program:                         # a .venv inside the folder is not copied: its Python is used where it stands
+            name = program[1] or program[2]
+            own = next((p for p in (root / name, root / (name + ".exe")) if p.is_file()), None)
+            if own and root in own.parents and not (suite.master / own.relative_to(root)).exists():
+                suite.cmd = f'"{own}"' + cmd[program.end():]
         before = files_in(suite.fresh())
         start = time.monotonic()
         base, off = suite.run(same=True)

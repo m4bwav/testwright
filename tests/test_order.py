@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -153,11 +154,23 @@ class Order(unittest.TestCase):
         self.assertEqual(out.count("ORDER "), 1)
         self.assertIn("and 1 more like it: test_", out)
 
+    def test_a_python_that_lives_in_the_folder(self):
+        import venv
+        venv.create(self.dir / ".venv", system_site_packages=True, with_pip=False)
+        name = ".venv/" + ("Scripts/python" if os.name == "nt" else "bin/python")
+        if subprocess.run([str(self.dir / name), "-c", "import pytest"], capture_output=True).returncode:
+            self.skipTest("pytest stands in an environment of its own")
+        files = {"test_a.py": "import sys\nS = []\ndef test_v(): assert '.venv' in sys.prefix and not S\ndef test_p(): S.append(1)\n"}
+        for cmd in (name, f'"{self.dir / name}"'):
+            code, res = self.ask(files, cmd=cmd + " -m pytest -q")
+            self.assertEqual((code, res["fail"], [r["test"] for r in res["findings"]]), (1, 0, ["test_a.py::test_v"]))
+
     def test_no_answer(self):
         self.assertEqual(self.ask({"a.txt": "x"})[0], 2)
         self.assertIn("no test ran", self.err.getvalue())
         self.assertEqual(self.ask({"test_a.py": "def test_x(): pass\n"}, cmd=f'"{sys.executable}" -c "print(1)"')[0], 2)
         self.assertEqual(self.ask({}, cmd=f'"{sys.executable}" -m pytest "{self.dir}"')[0], 2)
+        self.assertIn("names your folder", self.err.getvalue())
         self.assertEqual(self.ask({}, "--setup", "exit 3")[0], 2)
         self.assertEqual(self.ask({}, "--seeds", "-1")[0], 2)
 
