@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE)]
@@ -65,6 +66,32 @@ class Order(unittest.TestCase):
         row, _ = self.one({"test_a.py": "S = []\ndef test_v(): assert not S\ndef test_m(): pass\ndef test_p(): S.append(1)\ndef test_n(): pass\n"})
         self.assertEqual((row["test"], row["why"], row["tests"], row["changes"]), ("test_a.py::test_v", "broken by", ["test_a.py::test_p"], [BACK]))
         self.assertIn("assert not [1]", row["says"])
+
+    def test_an_install_that_points_at_the_folder(self):
+        lib = {"lib/pk.py": "import os\nF = os.path.join(os.path.dirname(__file__), 'left.txt')\n",
+               "test_a.py": "import os, pk\ndef test_v():\n    assert not os.path.exists(pk.F)\n    open(pk.F, 'w').close()\n"}
+        with mock.patch.dict(os.environ, PYTHONPATH=str(self.dir / "lib")):      # as a .pth file of `pip install -e` does
+            row, res = self.one(lib)                                             # ask() checks that the real folder stays as it was
+        self.assertEqual((row["changes"], res["left_behind"]), ([AGAIN], ["lib/left.txt"]))
+
+    def test_refuses_to_test_the_real_files(self):
+        code, _ = self.ask({"lib/pk.py": "", "test_a.py": "import pk\ndef test_v(): pass\n",
+                            "conftest.py": f"import sys\nsys.path.insert(0, {str(self.dir / 'lib')!r})\n"})
+        self.assertEqual(code, 2)
+        self.assertIn("import pk from your own folder", self.err.getvalue())
+
+    def test_a_shuffling_option_in_the_command(self):
+        code, _ = self.ask({"test_a.py": "def test_v(): pass\n"}, cmd=CMD + " --random-order")
+        self.assertEqual(code, 2)
+        self.assertIn("take the option out", self.err.getvalue())
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_version_file_that_git_ignores(self):
+        files = {".gitignore": "_version.py\n", "pk/__init__.py": "from ._version import V\n", "pk/_version.py": "V = 1\n", "junk/_version.py": "",
+                 "test_a.py": "import os, pk\ndef test_v(): assert pk.V and not os.path.exists('junk')\n"}
+        subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+        code, res = self.ask(files)
+        self.assertEqual((code, res["tests"], res["fail"]), (0, 1, 0))
 
     def test_needs_an_earlier_one(self):
         row, _ = self.one({"test_a.py": "S = []\ndef test_h(): S.append(1)\ndef test_m(): pass\ndef test_v(): assert S\n"})

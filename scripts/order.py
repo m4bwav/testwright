@@ -17,13 +17,25 @@ import tempfile
 import time
 from pathlib import Path
 
-PLUGIN = '''import json, os, random
+PLUGIN = '''import json, os, random, sys
 import pytest
 
 OUT = os.environ["TW_ORDER_OUT"]
 with open(OUT + ".ask", encoding="utf-8") as f:
     ASK = json.load(f)
 seen, where = {}, OUT + ".now"
+REAL, HERE = os.path.normcase(os.environ["TW_ORDER_REAL"]), os.environ["TW_ORDER_HERE"]
+
+
+def inside(path):
+    path = os.path.normcase(os.path.abspath(path))
+    return (path + os.sep).startswith(REAL.rstrip(os.sep) + os.sep) and not path.startswith(os.path.normcase(os.path.dirname(OUT)))
+
+
+for n, p in enumerate(sys.path):            # an install that points at the folder (pip install -e) would bring its files, not the copy's
+    if p and inside(p):
+        there = os.path.join(HERE, os.path.relpath(p, REAL))
+        sys.path[n] = there if os.path.isdir(there) else p
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -77,8 +89,9 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session):
+    own = [m for m, x in list(sys.modules.items()) if isinstance(getattr(x, "__file__", None), str) and inside(x.__file__) and "site-packages" not in x.__file__]
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(list(seen.items()), f)
+        json.dump([list(seen.items()), sorted({m.split(".")[0] for m in own})], f)
 '''
 SKIP = shutil.ignore_patterns("__pycache__", ".pytest_cache", "node_modules", ".venv", "venv", ".tox", ".nox", ".mypy_cache", ".ruff_cache")
 
@@ -111,7 +124,7 @@ def files_in(folder):
 class Suite:
     def __init__(self, root, cmd, tmp, timeout, setup=None, say=lambda text: None):
         self.cmd, self.tmp, self.timeout, self.say, self.runs, self.n, self.leaves = cmd, tmp, timeout, say, 0, 0, True
-        self.master, self.at = tmp / "copy", None
+        self.master, self.at, self.root, self.own = tmp / "copy", None, root, []
         (tmp / "plugin").mkdir()
         (tmp / "plugin" / "tw_order_plugin.py").write_text(PLUGIN, encoding="utf-8")
         copy_of(root, self.master)
@@ -138,7 +151,7 @@ class Suite:
             if p.exists():
                 p.unlink()
         paths = [str(self.tmp / "plugin"), str(at), *([str(at / "src")] if (at / "src").is_dir() else []), os.environ.get("PYTHONPATH", "")]
-        env = dict(os.environ, TW_ORDER_OUT=str(out), PYTHONPATH=os.pathsep.join(p for p in paths if p), PYTHONDONTWRITEBYTECODE="1",
+        env = dict(os.environ, TW_ORDER_OUT=str(out), TW_ORDER_REAL=str(self.root), TW_ORDER_HERE=str(at), PYTHONPATH=os.pathsep.join(p for p in paths if p), PYTHONDONTWRITEBYTECODE="1",
                    PYTHONHASHSEED=os.environ.get("PYTHONHASHSEED", "0"),
                    PYTEST_ADDOPTS=(os.environ.get("PYTEST_ADDOPTS", "") + " -p tw_order_plugin -p no:cacheprovider -p no:randomly -p no:random_order").strip())
         Path(str(out) + ".ask").write_text(json.dumps(ask), encoding="utf-8")     # a variable is too short for many names
@@ -147,7 +160,8 @@ class Suite:
         now = Path(str(out) + ".now")
         last = now.read_text(encoding="utf-8") if now.exists() else "before the first test"
         if out.exists() and code != "timeout":
-            return {t: (o == "failed", why) for t, (o, why) in json.loads(out.read_text(encoding="utf-8"))}, None
+            tests, self.own = json.loads(out.read_text(encoding="utf-8"))
+            return {t: (o == "failed", why) for t, (o, why) in tests}, None
         return {}, (("did not end in %g s" % self.timeout) if code == "timeout" else f"broke off (exit {code})") + f", at {last}"
 
 
@@ -155,6 +169,10 @@ def copy_of(root, to):
     """What git tracks or would track, else everything but caches. Its .git is not taken: a test could push or commit there."""
     p = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"], capture_output=True)
     names = [os.fsdecode(n) for n in p.stdout.split(b"\0") if n] if p.returncode == 0 else []
+    if names:                               # a build writes _version.py beside the package's own files, git ignores it, and nothing imports without it
+        p = subprocess.run(["git", "-C", str(root), "ls-files", "-oi", "--exclude-standard", "-z", "--", "*version*.py"], capture_output=True)
+        known = {os.path.dirname(n) for n in names}
+        names += [n for n in map(os.fsdecode, p.stdout.split(b"\0")) if n and os.path.dirname(n) in known]
     if not names:
         shutil.copytree(root, to, symlinks=True, ignore=lambda d, n: SKIP(d, n) | ({".git"} & set(n)))
         return
@@ -238,6 +256,12 @@ def run(cmd, seeds=2, alone=True, setup=None, timeout=600, top=10, cwd=None, as_
         suite.timeout = min(timeout, max(60, 10 * (time.monotonic() - start)))      # another order that hangs need not wait ten minutes
         if off and "did not end" in off:
             return tw.never_ended(f"the suite as it is {off}", as_json)
+        if suite.own:
+            raise ValueError(f"the tests import {', '.join(suite.own[:5])} from your own folder, not from the copy, so they would change your files. Put the folder "
+                             "that holds it on the path, relative to --dir, before you run this: PYTHONPATH=python")
+        if "unrecognized arguments" in suite.text and "random" in suite.text.split("unrecognized arguments", 1)[1].split("\n")[0]:
+            raise ValueError("plugins that shuffle the tests are switched off here, and their options with them: take the option out of --cmd, or out of the "
+                             "settings with -o addopts= in --cmd")
         if not base:
             raise ValueError(f"no test ran in the copy{' (' + off + ')' if off else ''}: {suite.text[-600:].strip()}\n"
                              "The command must be one that runs pytest. The copy has no files that git ignores: fetch or link them with --setup")
