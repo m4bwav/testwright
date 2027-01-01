@@ -75,6 +75,7 @@ class HuntTests(unittest.TestCase):
         self.assertEqual(call("hunt", "lead", "total jumped once", "--ledger", self.led)[0], 0)
         self.assertEqual(call("hunt", "lead", "no such", "--is", "bug", "--ledger", self.led)[0], 2)
         self.assertEqual(call("hunt", "lead", "x", "--parent", "nope", "--ledger", self.led)[0], 2)
+        self.assertEqual(call("hunt", "lead", "  ", "--ledger", self.led)[0], 2)
         out = call("hunt", "report", "--ledger", self.led)[1]
         for line in ("OPEN, seen and not explained: total jumped once", "rare, long or combined cases: cart", "NOT LOOKED AT: refunds\n", "left out on purpose: admin (owner tests it)"):
             self.assertIn(line, out)

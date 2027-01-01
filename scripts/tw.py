@@ -1427,7 +1427,7 @@ def main(argv=None):
                 return hunt.catalog(a.kind)
             if a.action in ("pick", "report"):
                 return hunt.pick(a.ledger, a.n, a.seed, a.json) if a.action == "pick" else hunt.report(a.ledger, a.json)
-            if not a.name:
+            if not (a.name or "").strip():
                 print("hunt " + a.action + " needs a name", file=sys.stderr); return 2
             if a.action == "init":
                 return hunt.init(a.ledger, a.name, a.kind or "")
