@@ -2,6 +2,12 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.16.0 (2027-01-01)
+
+- Bug hunt, step 7: what to do when the suite was green over a bug. Name the kind of value the tests lacked and try it on every neighbour, instead of adding coverage. Reason: R-20270101-3. In 77 repaired bugs of public packages the old suite had run the faulty lines every time. Two local models named 18 and 34 of 66 neighbours with the old text, 61 and 59 with the new.
+- `tw.py slow` prints the sum of the times. Past `--budget` (600 s; 0 for none) it says how many of the slowest tests hold the surplus, and what running side by side can bring at best. Exit 2 when the reports hold no tests or no times; before, that was an empty answer with exit 0.
+- Times in reports: Maven Surefire writes 1,234.5 for a test over a quarter of an hour, and that counted as 0 in `slow`, `summary` and `run`. A time below 0, `nan` or `inf` no longer spoils the sum.
+
 ## 0.15.0 (2027-01-01)
 
 - Bug hunt: a fault that was seen once and not again is no longer recorded as false. The reference had said so, and two local models followed it: of 12 made-up hunts with one such sighting (another customer's cart total, a stock that jumped to 9999), the closing report kept it as unexplained in 2 and called it noise or left it out in 10; with the new text it was kept in 11. New `tw.py hunt lead "WHAT YOU SAW"`, closed with `--is bug` or `--is false`. Reason: R-20270101-2.

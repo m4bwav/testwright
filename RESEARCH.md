@@ -38,6 +38,16 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20270101-3 · 2027-01-01 · Why a suite lets a bug through
+- Summary: Kent Beck with Cynthia Andres, Extreme Programming Explained, 2nd edition (2004), ch. 9 (Root-Cause Analysis): a defect that got out is closed with the question why nothing caught it. Which answer is the usual one was measured here. Fix commits since 2019 whose new test fails on the commit before: 43 in 8 public Python packages, then 34 in 7 others that were not looked at before. The suite of the commit before had run the repaired lines in all 77; in 12 it had missed some of them. One thing broken on a repaired line (a comparison turned round, a number one higher, a call left out; up to 8 per bug) turned that suite red in 209 of 235 cases (89%), and in 45 of 58 bugs with a line to break every time. In about 6 bugs a test had held the wrong result (read by eye).
+- So coverage and mutation would have shown few of these holes. What was missing, by the new tests: empty or falsy values, other text (CRLF, colour codes, bytes, international names), two options together, copies and unusual objects, other languages. The same kind came back beside the first repair: copying of caches three times in four days (cachetools), falsy waits twice (tenacity), renumbered form lists twice (wtforms).
+- Limits: maintained packages whose fixes come with a test and touch at most three files. In code with few tests the line that never runs is the more likely answer.
+- Sum of a suite: ch. 7 (Ten-Minute Build) calls ten minutes the point past which a build is run less often; an observation, no measurement. The suite of polywright took 17.2 minutes here, and 21 of its 443 tests hold the surplus.
+- Track: subject
+- Sources: the book; the histories of the packages
+- Magnitude: minor
+- Applied: 0.16.0
+
 ### R-20270101-2 · 2027-01-01 · What a hunt leaves behind: sightings without a repro, and parts nobody looked at
 - Summary: James Bach and Michael Bolton, Taking Testing Seriously (2026, ch. 3, 9), argue from experience that what was seen once will come again, that the first of two faults met together is the one that gets lost, and that a report owes its reader the parts that were not tested. Our hunt reference told the agent to record a lead without a repro as false. Tried on two local models (gemma4 26b, qwen3-coder 30b) with 6 made-up hunt notes each, old and new text: the sighting was kept as unexplained in 2 of 12 reports before and in 11 of 12 after. A first wording said when to file a lead but not that a bug with a repro is none, and one model filed every bug as a lead; in 8 notes without a sighting the final wording made no report name an ordinary bug as open. Naming the untouched parts did not get better by the text alone (22 of 36 both times), so the ledger keeps them and the report prints them. The list of further signs of a fault and the two catalog lines are book rules, unverified by use; nobody has kept a hunt ledger on this PC yet.
 - `keyboard-only`: Gayathri Mohan, Full Stack Testing (2022), ch. 9. Of 40 front pages of strangers' sites about 15 had a stop with Tab where nothing showed the focus; sitewright's `sw.py keys` finds these without a person.
