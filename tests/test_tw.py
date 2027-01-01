@@ -3,7 +3,9 @@
 # harvestwright: acs-pypict https://github.com/omkamal/pypict-claude-skill tier - 2026-12-04 (Pairwise tests)
 import io
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -55,6 +57,33 @@ class Slow(unittest.TestCase):
         code, out = run("slow", str(FX / "nunit.xml"), str(FX / "sample.trx"), "--top", "2")
         self.assertEqual(code, 0)
         self.assertIn("Game.Spawn", out.splitlines()[0])
+        self.assertNotIn("OVER", out)
+
+    def timed(self, *times):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = Path(d, "r.xml")
+        p.write_text("<testsuite>" + "".join(f'<testcase name="t{i}" time="{t}"/>' for i, t in enumerate(times)) + "</testsuite>", encoding="utf-8")
+        return str(p)
+
+    def test_budget(self):
+        r = self.timed(100, 400, 90, 310)
+        code, out = run("slow", r, "--top", "1")
+        self.assertEqual((code, out.splitlines()[0].split()), (0, ["400.000s", "t1"]))
+        self.assertIn("15.0 min in all, the times of 4 tests added up\nOVER the 10.0 min after", out)
+        self.assertIn("The 1 slowest of 4 tests hold", out)
+        self.assertIn("in 8 processes: 6.7 min at best", out)                     # the longest one alone takes that
+        self.assertIn("The 2 slowest of 4", run("slow", r, "--budget", "200")[1])
+        self.assertIn("The 1 slowest of 3", run("slow", self.timed(300, 300, 300))[1])         # what is left may fill the budget
+        self.assertNotIn("OVER", run("slow", r, "--budget", "900")[1])             # as much as the budget is not over it
+        self.assertNotIn("OVER", run("slow", r, "--budget", "0")[1])
+        self.assertIn("30.0 s in all", run("slow", self.timed(*[1] * 30))[1])
+        self.assertIn("in 8 processes: 2.0 min at best", run("slow", self.timed(*[1] * 960))[1])
+
+    def test_budget_without_an_answer(self):
+        for args in ((self.timed(),), (self.timed("x", "nan"),), (self.timed(5), "--budget", "-1"), (self.timed(5), "--budget", "nan")):
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(run("slow", *args)[0], 2, args)
 
 
 class Changed(unittest.TestCase):

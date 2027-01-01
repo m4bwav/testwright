@@ -10,7 +10,9 @@ Commands:
                                 --roots: the folders of the two checkouts, when there are two
   run [DIR] [--reruns N] [--timeout 1800]
                                 run the detected suite with report flags, parse, rerun failures
-  slow FILE... [--top N]        slowest tests from reports
+  slow FILE... [--top N] [--budget 600]
+                                slowest tests from reports, the sum, and how many tests hold what is over the budget
+                                (seconds; 0: no budget)
   changed COVERAGE [--base REF]
                                 changed lines without coverage (diff-cover if installed)
   lint PATH...                  never-failing or truthy-only asserts, mock-only tests, sleeps, short waits, vague names,
@@ -512,10 +514,24 @@ def changed_report(coverage, base, cwd, as_json):
 
 
 # ---------- slow ----------
-def slow(files, top):
-    _, tests = load_tests(files)
-    for t in sorted(tests, key=lambda t: -t["time"])[:top]:
+def slow(files, top, budget=600):
+    _, tests = load_tests(files, strict=True)
+    tests.sort(key=lambda t: -t["time"])
+    for t in tests[:top]:
         print(f"{t['time']:9.3f}s  {t['name']}")
+    total = sum(t["time"] for t in tests)
+    if not total > 0:                                                  # also a time that is no number
+        print("no times in these reports" if tests else "no tests in these reports", file=sys.stderr)
+        return 2
+    say = lambda s: f"{s / 60:.1f} min" if s >= 60 else f"{s:.1f} s"
+    print(f"{say(total)} in all, the times of {len(tests)} tests added up")
+    if budget and total > budget:
+        left, cut = total, 0
+        while left > budget and cut < len(tests):
+            left -= tests[cut]["time"]
+            cut += 1
+        print(f"OVER the {say(budget)} after which a suite is run less often. The {cut} slowest of {len(tests)} tests hold the surplus: make them faster, "
+              f"or run them apart (before a merge, at night). Side by side in 8 processes: {say(max(total / 8, tests[0]['time']))} at best.")
     return 0
 
 
@@ -1228,7 +1244,7 @@ def main(argv=None):
     p.add_argument("--before", nargs="+"); p.add_argument("--roots", nargs=2, metavar=("OLD", "NEW"))
     p = sub.add_parser("run"); p.add_argument("dir", nargs="?", default=".")
     p.add_argument("--reruns", type=int, default=0); p.add_argument("--timeout", type=float, default=1800.0); p.add_argument("--json", action="store_true")
-    p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10)
+    p = sub.add_parser("slow"); p.add_argument("files", nargs="+"); p.add_argument("--top", type=int, default=10); p.add_argument("--budget", type=float, default=600)
     p = sub.add_parser("changed"); p.add_argument("coverage"); p.add_argument("--base", default="origin/main")
     p.add_argument("--dir", default="."); p.add_argument("--json", action="store_true")
     p = sub.add_parser("lint"); p.add_argument("paths", nargs="+"); p.add_argument("--json", action="store_true")
@@ -1341,7 +1357,9 @@ def main(argv=None):
         if a.cmd == "run":
             return run_suite(a.dir, a.reruns, a.json, a.timeout)
         if a.cmd == "slow":
-            return slow(a.files, a.top)
+            if not a.budget >= 0:
+                raise ValueError("--budget is a number of seconds, 0 for none")
+            return slow(a.files, a.top, a.budget)
         if a.cmd == "changed":
             return changed_report(a.coverage, a.base, a.dir, a.json)
         if a.cmd == "lint":
