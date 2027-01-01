@@ -80,6 +80,11 @@ class Slow(unittest.TestCase):
         self.assertIn("30.0 s in all", run("slow", self.timed(*[1] * 30))[1])
         self.assertIn("in 8 processes: 2.0 min at best", run("slow", self.timed(*[1] * 960))[1])
 
+    def test_odd_times(self):
+        code, out = run("slow", self.timed("1,234.5", "nan", "-50", "inf", 6, "2,001,000"), "--top", "2")
+        self.assertEqual((code, [x.split()[0] for x in out.splitlines()[:2]]), (0, ["2001000.000s", "1234.500s"]))
+        self.assertIn("33370.7 min in all", out)
+
     def test_budget_without_an_answer(self):
         for args in ((self.timed(),), (self.timed("x", "nan"),), (self.timed(5), "--budget", "-1"), (self.timed(5), "--budget", "nan")):
             with redirect_stderr(io.StringIO()):

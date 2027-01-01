@@ -227,10 +227,12 @@ def detect(root):
 
 # ---------- parse ----------
 def _f(x):
+    """Seconds as a report writes them. Surefire groups the thousands (1,234.5); a time below 0 (the clock was set back) or nan is none."""
     try:
-        return float(x)
+        t = float(re.sub(r",(?=\d{3}(\D|$))", "", x) if isinstance(x, str) else x)
     except (TypeError, ValueError):
         return 0.0
+    return t if 0 < t < float("inf") else 0.0
 
 
 def _dur(s):
