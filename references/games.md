@@ -21,6 +21,7 @@ Route all randomness through one seeded RNG (System.Random, Unity.Mathematics.Ra
 ## Save/load round trips
 1. Build a state (seeded or property-based), save, load, compare (deep equality or a Verify snapshot of the saved form).
 2. Keep one golden save file per shipped save version and test that each still loads (migration).
+3. Test the other direction too: give this build a save with a version one higher and a field it does not know. Players get there with cloud saves on two computers, by leaving a beta, or with an old tab still open. The build says that the save is from a newer version and leaves the file as it is. If it starts a new game, or loads the save and writes it back without the unknown field, the next autosave destroys progress.
 
 ## Bot playthroughs
 A scripted or random-walk bot drives input or a game command API for N minutes and fails on any exception in the log, no progress within a time limit (softlock), or frame rate under a floor. Record the seed. Hand the log to logwright (`lgw.py query <log> --grind`) and its proposals to grindwright. Start with scripted bots; ML-Agents is heavy.

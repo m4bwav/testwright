@@ -2,6 +2,10 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.16.1 (2027-01-01)
+
+- Games, save and load: test a save from a newer build as well. Reason: R-20270101-4. Of 33 public games and tools that compare the version in a save, 10 look for a newer one; 14 others take every other version for no save.
+
 ## 0.16.0 (2027-01-01)
 
 - Bug hunt, step 7: what to do when the suite was green over a bug. Name the kind of value the tests lacked and try it on every neighbour, instead of adding coverage. Reason: R-20270101-3. In 77 repaired bugs of public packages the old suite had run the faulty lines every time. Two local models named 18 and 34 of 66 neighbours with the old text, 61 and 59 with the new.
