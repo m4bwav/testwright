@@ -92,6 +92,13 @@ class Order(unittest.TestCase):
         self.assertEqual((res["findings"], res["comes_and_goes"]), ([], ["test_a.py::test_v"]))
         self.assertEqual(code, 0)
 
+    def test_one_bad_day_is_not_blamed_on_the_order(self):
+        count = self.dir.parent / (self.dir.name + ".n")
+        self.addCleanup(lambda: count.unlink() if count.exists() else None)
+        code, res = self.ask({"test_a.py": f"from pathlib import Path\nF = Path({str(count)!r})\ndef test_v():\n    n = int(F.read_text()) if F.exists() else 0\n"
+                                           "    F.write_text(str(n + 1))\n    assert n != 2\ndef test_x(): pass\n"})
+        self.assertEqual((code, res["findings"], res["comes_and_goes"]), (0, [], ["test_a.py::test_v"]))
+
     def test_a_run_that_breaks_off_is_named(self):
         code, res = self.ask({"test_a.py": "import os\nS = []\ndef test_v():\n    if S: os._exit(7)\ndef test_p(): S.append(1)\n"})
         self.assertEqual(code, 1)
@@ -105,6 +112,11 @@ class Order(unittest.TestCase):
         row, _ = self.one({"test_a.py": "S = set()\ndef test_p(): S.add(1)\ndef test_v(): assert len(S) < 2\ndef test_q(): S.add(2)\n"}, "--seeds", "6")
         self.assertEqual((row["test"], row["why"], sorted(row["tests"])), ("test_a.py::test_v", "broken by", ["test_a.py::test_p", "test_a.py::test_q"]))
         self.assertNotIn(BACK, row["changes"])
+
+    def test_two_files_that_only_act_together_show_in_a_shuffle(self):
+        row, _ = self.one({"shared.py": "S = set()\n", "test_a.py": "from shared import S\ndef test_p(): S.add(1)\n", "test_b.py": "from shared import S\ndef test_v(): assert len(S) < 2\n",
+                           "test_c.py": "from shared import S\ndef test_q(): S.add(2)\n"}, "--seeds", "7")
+        self.assertEqual(row["test"], "test_b.py::test_v")
 
     def test_a_first_run_that_was_luck(self):
         seen = self.dir.parent / (self.dir.name + ".s")
