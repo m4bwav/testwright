@@ -59,6 +59,7 @@ python scripts/tw.py shrink --diff v1.2 main --cmd "pytest tests/test_cart.py"
 python scripts/tw.py perf --cmd "python bench.py" --base origin/main
 python scripts/tw.py badmodel --cmd "python guard.py" --yes '{"ok": true}' --no '{"ok": false}'
 python scripts/tw.py sometimes --cmd "pytest tests/test_x.py" --base HEAD
+python scripts/tw.py order --cmd "pytest"
 python scripts/tw.py badfile state.json --cmd "python app.py add {}"
 python scripts/tw.py soak --server "python app.py" --port 8000 --url http://127.0.0.1:8000/
 python scripts/tw.py api plan.json

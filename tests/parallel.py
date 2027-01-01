@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SLOW = ("test_guilty", "test_suspect", "test_shrink", "test_links", "test_limits", "test_sometimes", "test_soak")                 # they start first
+SLOW = ("test_guilty", "test_suspect", "test_shrink", "test_links", "test_limits", "test_sometimes", "test_soak", "test_order")                 # they start first
 
 
 def ids(suite):
