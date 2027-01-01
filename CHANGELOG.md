@@ -4,7 +4,7 @@ Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TE
 
 ## 0.15.0 (2027-01-01)
 
-- Bug hunt: a fault that was seen once and not again is no longer recorded as false. The reference had said so, and two local models followed it: of 12 made-up hunts with one such sighting (another customer's cart total, a stock that jumped to 9999), the closing report kept it as unexplained in 2 and called it noise or left it out in 10; with the new text it was kept in 8. New `tw.py hunt lead "WHAT YOU SAW"`, closed with `--is bug` or `--is false`. Reason: R-20270101-2.
+- Bug hunt: a fault that was seen once and not again is no longer recorded as false. The reference had said so, and two local models followed it: of 12 made-up hunts with one such sighting (another customer's cart total, a stock that jumped to 9999), the closing report kept it as unexplained in 2 and called it noise or left it out in 10; with the new text it was kept in 11. New `tw.py hunt lead "WHAT YOU SAW"`, closed with `--is bug` or `--is false`. Reason: R-20270101-2.
 - `tw.py hunt area "refunds" [--depth 1-3 | --why-not "REASON"]` puts the parts of the product on the map. `hunt report` names the open leads, how deep each part was tested, and the parts nobody looked at; the ledger had known strategies only.
 - Catalog: `keyboard-only` for web and apps (finish each main flow without a mouse); the longest legal value is taken on through every later view and export; steps that should change nothing go into a sequence. More signs of a fault where nothing is written down.
 
