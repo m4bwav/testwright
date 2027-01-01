@@ -38,6 +38,15 @@ Testing:
 
 - Run `tw.py run` on one small real project per runner the machine already has, and the full unit suite on Windows.
 
+### R-20270101-4 · 2027-01-01 · A save from a newer build
+- Summary: Martin Kleppmann and Chris Riccomini, Designing Data-Intensive Applications, 2nd edition, ch. 5: old code that reads a record with a field it does not know, changes it and writes it back, loses the field. The guide here asked for old saves in the new build only.
+- Looked at on 97 files from GitHub's code search (saveVersion and the like in JavaScript, TypeScript, GDScript, C#; one per repository). 33 compare the version of a save, forks counted once. 10 ask whether it is newer than the build. 14 load nothing or a fresh state for any other version, two of them after deleting what was there; the rest warn, refuse, migrate, or look for older ones only.
+- Limits: read from the lines around the comparison, not played. Files found by these names are those whose author thought of versions at all.
+- Track: practice
+- Sources: the book; the files
+- Magnitude: minor
+- Applied: 0.16.1
+
 ### R-20270101-3 · 2027-01-01 · Why a suite lets a bug through
 - Summary: Kent Beck with Cynthia Andres, Extreme Programming Explained, 2nd edition (2004), ch. 9 (Root-Cause Analysis): a defect that got out is closed with the question why nothing caught it. Which answer is the usual one was measured here. Fix commits since 2019 whose new test fails on the commit before: 43 in 8 public Python packages, then 34 in 7 others that were not looked at before. The suite of the commit before had run the repaired lines in all 77; in 12 it had missed some of them. One thing broken on a repaired line (a comparison turned round, a number one higher, a call left out; up to 8 per bug) turned that suite red in 209 of 235 cases (89%), and in 45 of 58 bugs with a line to break every time. In about 6 bugs a test had held the wrong result (read by eye).
 - So coverage and mutation would have shown few of these holes. What was missing, by the new tests: empty or falsy values, other text (CRLF, colour codes, bytes, international names), two options together, copies and unusual objects, other languages. The same kind came back beside the first repair: copying of caches three times in four days (cachetools), falsy waits twice (tenacity), renumbered form lists twice (wtforms).
