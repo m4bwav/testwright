@@ -2,6 +2,11 @@
 
 Related: [RESEARCH.md](RESEARCH.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md).
 
+## 0.14.0 (2027-01-01)
+
+- New `tw.py order --cmd "pytest"` (code in `scripts/order.py`): runs a pytest suite in copies of the folder, again in the same copy, backwards, shuffled and each file alone, and names the tests whose result changes every time, with the test that breaks them or that they cannot do without. Reason: R-20270101-1. `polluter` needed a known victim; this finds the victims. An install that points at the folder (`pip install -e`) is turned to the copy, and the command stops when the tests still import the real files; a `_version.py` that git ignores comes along. The check had found the first writing into the real folder.
+- SKILL.md, section 2; references/python.md, references/js.md.
+
 ## 0.13.1 (2026-12-31)
 
 - references/python.md: how to learn where a test hangs (pytest's `faulthandler_timeout`, and what to use with unittest). Reason: the page had reports, reruns and coverage, and nothing for a run that never ends. Tried on a test that takes a lock twice: without the options the run waits until somebody ends it and says nothing, with them it stops after the limit and names the line. After Dmitry Vostokov, Python Debugging for AI, Machine Learning, and Cloud Computing, 2024 (ch. 3, 12): take the stacks of a hanging process before you end it.

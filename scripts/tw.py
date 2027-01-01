@@ -98,6 +98,10 @@ Commands:
                                 it failed); with --base the old version and your files run in turn, until yours fails
                                 (1, not repaired) or the old one has failed 5 times and yours never (0, luck does that
                                 1 time in 32); 2 unsure
+  order --cmd "pytest" [--seeds 2] [--no-alone] [--setup CMD] [--timeout 600] [--top 10] [--dir D] [--json]
+                                does a pytest suite lean on its order, on other files, or on a clean folder? runs it in
+                                copies: again in the same one, backwards, shuffled, each file alone; names the tests whose
+                                result changes each time, and the one that breaks them or that they need (exit 1 when any)
   badfile FILE --cmd "app {}" [--dir FOLDER] [--only CASE...] [--timeout 60] [--json]
                                 run CMD on damaged copies of a FILE it reads (cut off, empty, zero bytes, other
                                 encoding, read-only, locked): which crash it, hang it, or are written over
@@ -116,7 +120,7 @@ Commands:
                                 bug-hunt strategy ledger: picks strategies by what found bugs in this
                                 product before (Thompson sampling), records runs, bugs and lessons
 Exit codes: 0 ok, 1 failures/findings, 2 usage or tool error, or no answer possible; run, oldfail, newfail, polluter,
-broken and soak: 3 when what they ran had not ended after --timeout seconds. It is ended then, with all it started.
+broken, order and soak: 3 when what they ran had not ended after --timeout seconds. It is ended then, with all it started.
 """
 # harvestwright: acs-root-cause-tracing https://github.com/obra/superpowers/tree/main/skills/systematic-debugging tier - 2026-12-04 (polluter command, in polluter.py)
 # harvestwright: ishandutta2007-awesome-competitive-programming-resources https://github.com/ishandutta2007/Awesome-Competitive-Programming-Resources tier - 2026-12-15 (stress, in stress.py)
@@ -1283,6 +1287,9 @@ def main(argv=None):
     p.add_argument("--no"); p.add_argument("--acts"); p.add_argument("--env", action="append", default=[]); p.add_argument("--cli", action="append", default=[])
     p.add_argument("--model", action="append", default=[]); p.add_argument("--only", nargs="+"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=60.0); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("order"); p.add_argument("--cmd", dest="test_cmd", default="python -m pytest -q"); p.add_argument("--seeds", type=int, default=2)
+    p.add_argument("--no-alone", action="store_true"); p.add_argument("--setup"); p.add_argument("--timeout", type=float, default=600)
+    p.add_argument("--top", type=int, default=10); p.add_argument("--dir", default="."); p.add_argument("--json", action="store_true")
     p = sub.add_parser("sometimes"); p.add_argument("--cmd", dest="test_cmd", required=True); p.add_argument("--base"); p.add_argument("--runs", type=int)
     p.add_argument("--sure", type=int, default=5); p.add_argument("--match"); p.add_argument("--setup"); p.add_argument("--keep"); p.add_argument("--dir", default=".")
     p.add_argument("--timeout", type=float, default=600.0); p.add_argument("--json", action="store_true")
@@ -1387,6 +1394,9 @@ def main(argv=None):
         if a.cmd == "spec":
             import spec
             return spec.run(a.targets, a.callers, a.json)
+        if a.cmd == "order":
+            import order
+            return order.run(a.test_cmd, a.seeds, not a.no_alone, a.setup, a.timeout, a.top, a.dir, a.json)
         if a.cmd == "sometimes":
             import sometimes
             return sometimes.main(a.test_cmd, a.base, a.runs, a.sure, a.match, a.setup, a.keep, a.timeout, a.dir, a.json)
